@@ -1,0 +1,18 @@
+{
+  "name": "mayhem",
+  "version": "1.0.0",
+  "description": "",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/space-grotesk": "^5.3.1",
+    "ws": "^8.23.4"
+  }
+}

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Upgrade Mayhem</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg width="26" height="28" viewBox="0 0 24 24" fill="#ffdd49">
+          <path d="M11 1h11l-9 10h6L4 24l5-11H2z" /></svg
+        >LAN ARCADE
+      </div>
+      <span id="status">Connecting</span
+      ><button id="sound" aria-label="Toggle sound"></button>
+    </header>
+    <main id="home">
+      <section id="poster">
+        <canvas width="540" height="148" id="art"></canvas>
+        <h1>UPGRADE<br /><em>MAYHEM</em></h1>
+      </section>
+      <div class="grid">
+        <section class="panel">
+          <h2>
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="7" r="4" />
+              <path d="M4 22v-3q0-5 8-5t8 5v3" /></svg
+            ><span id="heading">Player setup</span><small id="count"></small>
+          </h2>
+          <form id="setup">
+            <label for="name">Player name</label>
+            <input
+              id="name"
+              maxlength="14"
+              placeholder="Enter your name"
+              autocomplete="off"
+              required
+            />
+            <label>Ship color</label>
+            <div id="colors"></div>
+            <button class="yellow" id="join">Join lobby <b>→</b></button>
+          </form>
+          <div id="room" hidden>
+            <div id="roster"></div>
+            <div class="row">
+              <button id="leave">Leave</button
+              ><button id="bot">+ Add bot</button>
+            </div>
+            <button class="yellow" id="start">Start match</button>
+            <p id="wait"></p>
+          </div>
+        </section>
+        <section class="panel guide">
+          <h2>
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M7 5h10q4 0 5 12q0 5-6-1H8q-6 6-6 1Q3 5 7 5Z M5 10h6M8 7v6M15 11h2M18 9h2"
+              /></svg
+            >How to play
+          </h2>
+          <p>
+            Last ship standing wins the round. Pick an upgrade between rounds.
+            <strong>First to 3 wins!</strong>
+          </p>
+          <div class="controls">
+            <div>
+              Move <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
+            </div>
+            <div>Aim <span>Mouse</span></div>
+            <div>Shoot <span>Left click</span></div>
+            <div>
+              Dash <span><kbd>Space</kbd></span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+    <section id="play" hidden>
+      <div id="hud"></div>
+      <div class="field">
+        <canvas id="arena" width="1000" height="600"></canvas>
+        <div id="overlay"></div>
+      </div>
+      <div id="stats"></div>
+    </section>
+    <script src="/art.js"></script>
+    <script src="/game.js"></script>
+  </body>
+</html>
