@@ -14,9 +14,33 @@
           <path d="M11 1h11l-9 10h6L4 24l5-11H2z" /></svg
         >LAN ARCADE
       </div>
+      <button
+        id="scores"
+        aria-label="Session leaderboard"
+        title="Session leaderboard"
+        aria-haspopup="dialog"
+      >
+        <svg viewBox="0 0 24 24">
+          <path
+            d="M6 3h12v6a6 6 0 0 1-12 0zM6 5H2q0 7 5 7M18 5h4q0 7-5 7M12 15v6M6 21h12"
+          />
+        </svg>
+        <span>Leaderboard</span>
+      </button>
       <span id="status">Connecting</span
       ><button id="sound" aria-label="Toggle sound"></button>
     </header>
+    <dialog id="board" aria-labelledby="boardTitle">
+      <div class="row">
+        <h2 id="boardTitle">Session leaderboard</h2>
+        <button id="dismiss" aria-label="Close leaderboard">×</button>
+      </div>
+      <div id="boardBody"></div>
+      <p>
+        Ranked by match wins, then rounds won, then KOs. Resets when the last
+        human leaves.
+      </p>
+    </dialog>
     <main id="home">
       <section id="poster">
         <canvas width="540" height="148" id="art"></canvas>
@@ -76,17 +100,23 @@
             >How to play
           </h2>
           <p>
-            Last ship standing wins the round. Pick an upgrade between rounds.
+            Last ship standing wins the round. Pick one of five upgrades between
+            rounds.
             <strong>First to 3 wins!</strong>
           </p>
           <div class="controls">
             <div>
               Move <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
             </div>
-            <div>Aim <span>Mouse</span></div>
-            <div>Shoot <span>Left click</span></div>
+            <div>Aim &amp; fire <span>Mouse · Left click</span></div>
             <div>
-              Dash <span><kbd>Space</kbd></span>
+              Weapons &amp; blocks <span><kbd>1–4</kbd></span>
+            </div>
+            <div>
+              Seeker (upgrade) <span><kbd>Q</kbd></span>
+            </div>
+            <div>
+              Dash (upgrade) <span><kbd>Space</kbd></span>
             </div>
           </div>
         </section>
@@ -101,6 +131,7 @@
       <div id="stats"></div>
     </section>
     <script src="/art.js"></script>
+    <script src="/arsenal.js"></script>
     <script src="/game.js"></script>
   </body>
 </html>

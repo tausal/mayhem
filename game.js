@@ -1,14 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const upgrades = [
-  ["Armor", "+30 health"],
-  ["Thrusters", "Move faster"],
-  ["Heavy shot", "+7 damage"],
-  ["Rapid fire", "Fire 30% faster"],
-  ["Ricochet", "+1 bounce"],
-  ["Split shot", "+2 projectiles"],
-  ["Mega shot", "Bigger projectiles"],
-  ["Afterburner", "Recharge dash faster"],
-];
+const { upgrades, placement, size } = Arsenal;
 let dashUntil = 0,
   fireUntil = 0,
   sparks = [];
@@ -78,6 +69,13 @@ function connect() {
   };
   socket.onmessage = (e) => {
     const s = JSON.parse(e.data);
+    if (s.standings) {
+      standings = s.standings;
+      renderScores($("boardBody"));
+      const results = $("results");
+      if (results) renderScores(results);
+      return;
+    }
     if (s.id) {
       id = s.id;
       maps = s.maps;
@@ -101,10 +99,13 @@ function connect() {
             });
       }
     if (s.phase !== state?.phase) {
+      if (s.phase === "ready" || s.phase === "pick") $("board").close();
       sparks = [];
       tone(s.phase === "fight" ? 980 : 540, 0.25);
       fire = false;
     }
+    if (p?.laser > me?.laser) tone(1300, 0.4);
+    if (p?.blast > me?.blast || p?.missile > me?.missile) tone(150, 0.35);
     if (p?.cd > me?.cd) tone(350);
     if (p?.hp < me?.hp) tone(110, 0.2);
     state = s;
@@ -116,6 +117,49 @@ function connect() {
     else draw();
   };
 }
+let standings = [];
+function renderScores(container) {
+  if (!standings.length) {
+    container.textContent = "Join the lobby to start a session.";
+    return;
+  }
+  const table = document.createElement("table");
+  table.setAttribute("aria-label", "Session standings");
+  const head = table.createTHead().insertRow();
+  for (const label of ["#", "Pilot", "Wins", "Rounds", "KOs"]) {
+    const th = document.createElement("th");
+    th.textContent = label;
+    head.append(th);
+  }
+  const body = table.createTBody();
+  for (const p of standings) {
+    const row = body.insertRow();
+    if (p.rank === 1 && (p.rounds || p.kos)) row.className = "leader";
+    row.insertCell().textContent = p.rank;
+    const pilot = row.insertCell();
+    const icon = document.createElement("canvas");
+    icon.width = 52;
+    icon.height = 30;
+    ship(icon.getContext("2d"), 30, 15, 0, p.c, 2);
+    const tag = document.createElement("small");
+    tag.textContent = !p.active
+      ? "Left"
+      : p.bot
+        ? "Bot"
+        : p.id === id
+          ? "You"
+          : "";
+    pilot.append(icon, p.name, tag);
+    for (const n of [p.wins, p.rounds, p.kos]) row.insertCell().textContent = n;
+  }
+  container.replaceChildren(table);
+}
+$("scores").onclick = () => {
+  keys = {};
+  fire = false;
+  $("board").showModal();
+};
+$("dismiss").onclick = () => $("board").close();
 connect();
 function swatches() {
   const used = state.players.map((p) => p.c);
@@ -250,8 +294,17 @@ $("setup").onsubmit = (e) => {
 for (const type of ["bot", "start", "leave"])
   $(type).onclick = () => send(type);
 onkeydown = (e) => {
-  if (!me || state.phase === "lobby") return;
+  if ($("board").open || !me || state.phase === "lobby") return;
   if (e.code === "Space") e.preventDefault();
+  if (!e.repeat && state.phase === "fight") {
+    if (/^Digit[1-4]$/.test(e.code)) {
+      fire = false;
+      fireUntil = 0;
+      send("equip", { slot: Number(e.code.at(-1)) });
+    }
+    if (e.code === "KeyQ") send("missile", { a: aimAngle() });
+    if (e.code === "Escape") send("cancel");
+  }
   keys[e.code] = true;
   if (!e.repeat && e.code === "Space") input(true);
 };
@@ -268,8 +321,19 @@ function aim(e) {
   };
 }
 arena.onpointermove = aim;
+function aimAngle() {
+  return Math.atan2(mouse.y - me.y, mouse.x - me.x);
+}
+arena.oncontextmenu = (e) => e.preventDefault();
 arena.onpointerdown = (e) => {
+  if (e.button === 2) {
+    send("cancel");
+    return;
+  }
+  if (e.button !== 0 || !me || state.phase !== "fight") return;
   aim(e);
+  send("click", { a: aimAngle(), ...mouse });
+  if (me.slot !== 1) return;
   fire = true;
   fireUntil = performance.now() + 55;
   input(false);
@@ -282,7 +346,7 @@ function input(dash) {
   send("input", {
     x: down("D") - down("A"),
     y: down("S") - down("W"),
-    a: Math.atan2(mouse.y - me.y, mouse.x - me.x),
+    a: aimAngle(),
     fire: fire || performance.now() < fireUntil,
     dash: performance.now() < dashUntil,
   });
@@ -308,21 +372,44 @@ function draw() {
     }),
     phase === "fight" ? seconds + "s" : "",
   );
+  const reload = (t) => (t ? " · " + (t / 60).toFixed(1) + "s" : "");
+  const gear = [
+    "",
+    "1 Blaster",
+    me.mods[8] ? "2 Laser" + reload(me.laser) : "",
+    me.mods[9] ? "3 Cannon" + reload(me.blast) : "",
+    me.mods[11] ? "4 Blocks · " + me.stock : "",
+  ];
+  const hints = [
+    "",
+    "",
+    me.laser
+      ? "1 to switch back"
+      : me.aiming
+        ? "Click to fire · Right click to cancel"
+        : "Click to aim · Click again to fire",
+    "Click to fire",
+    "Click beside a permanent wall",
+  ];
   $("stats").replaceChildren(
     ...[
       me.hp > 0 ? "Hull " + Math.ceil(me.hp) + " / " + me.max : "Spectating",
-      me.mods
-        .map((v, i) => (v ? upgrades[i][0] + " ×" + v : ""))
-        .filter(Boolean)
-        .join("   ·   "),
-      me.dash
-        ? "Dash " + (me.dash / 60).toFixed(1) + "s"
-        : "Space · Dash ready",
-    ].map((text) => {
-      const el = document.createElement("span");
-      el.textContent = text;
-      return el;
-    }),
+      ...gear,
+      me.mods[10] ? "Q Seeker" + reload(me.missile) : "",
+      me.mods[7] ? "Space Dash" + reload(me.dash) : "",
+      hints[me.slot] ||
+        me.mods
+          .map((v, i) => (v && (i < 7 || i >= 12) ? upgrades[i][0] : ""))
+          .filter(Boolean)
+          .join(" · "),
+    ]
+      .filter(Boolean)
+      .map((text) => {
+        const el = document.createElement("span");
+        if (text === gear[me.slot]) el.className = "equipped";
+        el.textContent = text;
+        return el;
+      }),
   );
   box(0, 0, 1000, 600, floor);
   for (let i = 0; i < 1000; i += 40) {
@@ -342,6 +429,7 @@ function draw() {
     box(x + 2, y + 3, w - 4, h - 6, fill);
     box(x, y, w, 3, accent);
   }
+  drawAbilities(walls);
   for (const p of sparks) {
     p.x += p.vx;
     p.y += p.vy;
@@ -350,6 +438,20 @@ function draw() {
   }
   sparks = sparks.filter((p) => p.life > 0);
   for (const s of shots) {
+    if (s.kind) {
+      g.save();
+      g.translate(s.x, s.y);
+      g.rotate(Math.atan2(s.vy, s.vx));
+      box(-21, -3, 16, 6, "#ff713b");
+      box(-10, -6, 16, 12, s.kind === "shell" ? "#ffb436" : "#fa5677");
+      box(5, -4, 5, 8, "white");
+      if (s.kind === "seeker") {
+        box(-10, -9, 5, 18, palette[s.c]);
+        box(-30, -1, 16, 2, "#ffe888");
+      }
+      g.restore();
+      continue;
+    }
     for (let j = 1; j < 5; j++)
       box(
         s.x - j * s.vx * 0.6 - 2,
@@ -366,6 +468,12 @@ function draw() {
   }
   for (const p of players)
     if (p.hp > 0) {
+      if (p.shield) {
+        g.strokeStyle = "#68f8ff";
+        g.beginPath();
+        g.arc(p.x, p.y, 23, 0, Math.PI * 2);
+        g.stroke();
+      }
       g.filter = p.flash ? "brightness(3)" : "none";
       ship(g, p.x, p.y, p.a, p.c, 1.8, p.burst);
       g.filter = "none";
@@ -415,17 +523,84 @@ function draw() {
     list.className = "choices";
     for (const i of me.options) {
       const b = document.createElement("button");
-      b.innerHTML = "<strong>" + upgrades[i][0] + "</strong>" + upgrades[i][1];
+      b.innerHTML =
+        "<small>" +
+        upgrades[i][2] +
+        "</small><strong>" +
+        upgrades[i][0] +
+        "</strong>" +
+        upgrades[i][1];
       b.onclick = () => send("pick", { pick: i });
       list.append(b);
     }
     o.append(list);
   }
   if (phase === "end") {
+    const heading = document.createElement("h2");
+    heading.textContent = "Session leaderboard";
+    const results = document.createElement("div");
+    results.id = "results";
+    renderScores(results);
+    o.append(heading, results);
     const b = document.createElement("button");
     b.className = "yellow";
     b.textContent = host === id ? "Back to lobby" : "Leave match";
     b.onclick = () => send(host === id ? "back" : "leave");
     o.append(b);
   }
+}
+
+function drawAbilities(walls) {
+  const beam = (x, y, a, color, width) => {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + 1200 * Math.cos(a), y + 1200 * Math.sin(a));
+    g.stroke();
+  };
+  g.save();
+  for (const b of state.blocks) {
+    const c = palette[b.c];
+    box(b.x, b.y, size, size, c);
+    box(b.x + 3, b.y + 3, size - 6, size - 6, "#14172c");
+    for (let i = 0; i < 4; i++)
+      box(b.x + 7, b.y + 7 + i * 9, size - 14, 4, c + "88");
+    box(b.x, b.y + size - 4, (size * b.life) / 600, 4, "white");
+  }
+  if (me.slot === 4 && me.stock && me.hp > 0 && state.phase === "fight") {
+    const b = placement(mouse.x, mouse.y, walls, state.blocks, state.players);
+    if (b) {
+      box(b.x, b.y, size, size, "#52ffbc66");
+      g.strokeStyle = "#52ffbc";
+      g.lineWidth = 2;
+      g.strokeRect(b.x, b.y, size, size);
+    } else {
+      g.strokeStyle = "#ff6988";
+      g.strokeRect(mouse.x - size / 2, mouse.y - size / 2, size, size);
+    }
+  }
+  g.setLineDash([9, 6]);
+  for (const p of state.players)
+    if (p.aiming && p.hp > 0) {
+      beam(p.x, p.y, p.id === id ? aimAngle() : p.a, palette[p.c], 2);
+    }
+  g.setLineDash([]);
+  for (const e of state.effects) {
+    g.globalAlpha = e.life / 14;
+    if (e.kind === "beam") {
+      beam(e.x, e.y, e.a, palette[e.c] + "55", 24);
+      beam(e.x, e.y, e.a, palette[e.c], 10);
+      beam(e.x, e.y, e.a, "white", 4);
+    } else {
+      g.fillStyle = "#ff7a4466";
+      g.strokeStyle = "#ffdf72";
+      g.lineWidth = 5;
+      g.beginPath();
+      g.arc(e.x, e.y, e.radius * (1 - e.life / 19), 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
+  }
+  g.restore();
 }

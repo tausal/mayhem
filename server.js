@@ -2,6 +2,11 @@ const http = require("http"),
   fs = require("fs"),
   os = require("os"),
   { WebSocketServer } = require("ws");
+const Standings = require("./standings");
+const { upgrades, permanent, deal, grant } = require("./arsenal");
+const Combat = require("./combat");
+const board = new Standings();
+const winsNeeded = 3;
 const port = Number(process.env.PORT) || 3000;
 const addresses = Object.values(os.networkInterfaces())
   .flat()
@@ -9,6 +14,7 @@ const addresses = Object.values(os.networkInterfaces())
   .map((i) => "http://" + i.address + ":" + port);
 const files = {
   "/": "index.html",
+  "/arsenal.js": "arsenal.js",
   "/game.js": "game.js",
   "/art.js": "art.js",
   "/style.css": "style.css",
@@ -51,7 +57,8 @@ let players = [],
   winner = "",
   serial = 0,
   ring = 0;
-const { maps, spawn, blocked, mapForRound } = require("./maps");
+const { maps, spawn, mapForRound } = require("./maps");
+let combat = new Combat(0, board);
 let selected = 0,
   rotate = false,
   arenaIndex = 0;
@@ -68,14 +75,18 @@ function add(id, name, c, bot = false) {
     c: free.includes(c) ? c : free[0],
     bot,
     score: 0,
-    mods: Array(8).fill(0),
+    slot: 1,
+    mods: Array(upgrades.length).fill(0),
     input: {},
   });
+  board.join(players.at(-1));
 }
 function leave(id) {
+  board.leave(id);
   players = players.filter((p) => p.id !== id);
   if (!host()) {
     players = [];
+    board.clear();
     selected = 0;
     rotate = false;
   }
@@ -109,8 +120,9 @@ ws.on("connection", (s) => {
     }
     if (p && m.type === "input" && [m.x, m.y, m.a].every(Number.isFinite))
       p.input = m;
-    if (p && phase === "pick" && p.options?.includes(m.pick))
-      upgrade(p, m.pick);
+    if (p && phase === "fight" && m.type !== "input")
+      combat.action(p, m, players, shots);
+    if (p && phase === "pick" && m.type === "pick") grant(p, m.pick);
     if (host() !== id) return;
     if (m.type === "back" && phase === "end") {
       phase = "lobby";
@@ -132,6 +144,7 @@ ws.on("connection", (s) => {
       players.forEach((p) => {
         p.score = 0;
         p.mods.fill(0);
+        p.slot = 1;
       });
       round = 0;
       begin();
@@ -161,11 +174,13 @@ function begin() {
   phase = "ready";
   ticks = 150;
   arenaIndex = mapForRound(selected, rotate, round + 1);
+  combat = new Combat(arenaIndex, board);
   round++;
   shots = [];
   ring = 0;
   winner = "";
   players.forEach((p, i) => {
+    combat.reset(p);
     const [x, y] = spawn[i],
       max = 100 + 30 * p.mods[0];
     Object.assign(p, {
@@ -174,20 +189,14 @@ function begin() {
       max,
       hp: max,
       a: Math.atan2(300 - y, 500 - x),
-      cd: 0,
-      dash: 0,
-      burst: 0,
+
       options: null,
       flash: 0,
     });
   });
 }
-function upgrade(p, i) {
-  p.mods[i]++;
-  p.options = null;
-}
 function move(p) {
-  const [armor, speed, damage, rapid, bounce, multi, size, boost] = p.mods;
+  const [armor, speed, damage, rapid, bounce, multi, size, canDash] = p.mods;
   let { x = 0, y = 0, a = p.a, fire, dash } = p.input;
   if (p.bot) {
     const dist = (q) => Math.hypot(q.x - p.x, q.y - p.y);
@@ -208,8 +217,8 @@ function move(p) {
   p.a = a;
   if (p.dash > 0) p.dash--;
   if (p.flash > 0) p.flash--;
-  if (dash && !p.dash) {
-    p.dash = Math.round(150 / (1 + 0.35 * boost));
+  if (canDash && dash && !p.dash) {
+    p.dash = 150;
     p.burst = 8;
   }
   if (p.burst && !x && !y) {
@@ -220,19 +229,44 @@ function move(p) {
     ((p.burst ? 10 : 3.6 + 0.52 * speed) * (p.bot ? 0.82 : 1)) /
     Math.max(1, Math.hypot(x, y));
   if (p.burst) p.burst--;
-  if (!blocked(arenaIndex, p.x + x * k, p.y, 16)) p.x += x * k;
-  if (!blocked(arenaIndex, p.x, p.y + y * k, 16)) p.y += y * k;
-  if (ring && Math.hypot(p.x - 500, p.y - 300) > ring) p.hp -= 0.65;
+  if (!combat.solid(p.x + x * k, p.y, 16)) p.x += x * k;
+  if (!combat.solid(p.x, p.y + y * k, 16)) p.y += y * k;
+  if (ring && Math.hypot(p.x - 500, p.y - 300) > ring)
+    p.hp -= p.mods[16] ? 0.325 : 0.65;
+  if (p.hp > 0 && p.mods[12] && ticks % 600 === 0)
+    p.hp = Math.min(p.max, p.hp + 15);
   if (p.cd > 0) p.cd--;
-  if (fire && p.cd <= 0) {
+  for (const key of ["laser", "blast", "missile"]) if (p[key] > 0) p[key]--;
+  if (p.hp <= 0) return;
+  if (p.bot) {
+    if (p.mods[10] && !p.missile && fire)
+      combat.action(p, { type: "missile", a }, players, shots);
+    p.slot = p.mods[8] && !p.laser ? 2 : p.mods[9] && !p.blast ? 3 : 1;
+    if (p.slot !== 1 && fire)
+      combat.action(p, { type: "click", a }, players, shots);
+    if (p.mods[11] && p.stock && Math.random() < 0.01) {
+      const [x, y, w, h] = choose(maps[arenaIndex].walls);
+      const slot = p.slot;
+      p.slot = 4;
+      combat.action(
+        p,
+        { type: "click", a, x: x + w / 2, y: y + h + 24 },
+        players,
+        shots,
+      );
+      p.slot = slot;
+    }
+  }
+  if (p.slot === 1 && fire && p.cd <= 0) {
     p.cd = Math.ceil(17 / (1 + rapid * 0.3));
     for (let i = -multi; i <= multi; i++) {
       const angle = a + i * 0.19;
+      const velocity = p.mods[13] ? 12.15 : 9;
       shots.push({
         x: p.x,
         y: p.y,
-        vx: 9 * Math.cos(angle),
-        vy: 9 * Math.sin(angle),
+        vx: velocity * Math.cos(angle),
+        vy: velocity * Math.sin(angle),
         id: p.id,
         c: p.c,
         r: 5 + size * 2,
@@ -246,6 +280,7 @@ function move(p) {
 function tick() {
   if (phase === "lobby" || phase === "end") return;
   ticks--;
+  if (phase === "result") combat.step();
   if (phase === "ready") {
     if (!ticks) {
       phase = "fight";
@@ -255,61 +290,36 @@ function tick() {
   }
   if (phase === "result") {
     if (!ticks) {
-      if (players.some((p) => p.score >= 3)) {
+      if (players.some((p) => p.score >= winsNeeded)) {
         phase = "end";
         return;
       }
       phase = "pick";
       ticks = 720;
       for (const p of players) {
-        p.options = [];
-        while (p.options.length < 3) {
-          const i = Math.floor(Math.random() * 8);
-          if (!p.options.includes(i)) p.options.push(i);
-        }
-        if (p.bot) upgrade(p, choose(p.options));
+        p.mods.fill(0, permanent);
+        p.options = deal(p.mods);
+        if (p.bot && p.options) grant(p, choose(p.options));
       }
     }
     return;
   }
   if (phase === "pick") {
-    if (!ticks)
-      for (const p of players) if (p.options) upgrade(p, p.options[0]);
+    if (!ticks) for (const p of players) if (p.options) grant(p, p.options[0]);
     if (players.every((p) => !p.options)) begin();
     return;
   }
+  combat.step();
   ring = ticks < 1200 ? Math.max(1, ticks * 0.5) : 0;
   for (const p of players) if (p.hp > 0) move(p);
-  shots = shots.filter((s) => {
-    if (--s.life <= 0) return false;
-    if (blocked(arenaIndex, s.x + s.vx, s.y, s.r)) {
-      if (s.b-- <= 0) return false;
-      s.vx *= -1;
-    }
-    s.x += s.vx;
-    if (blocked(arenaIndex, s.x, s.y + s.vy, s.r)) {
-      if (s.b-- <= 0) return false;
-      s.vy *= -1;
-    }
-    s.y += s.vy;
-    for (const p of players)
-      if (
-        p.hp > 0 &&
-        p.id !== s.id &&
-        Math.hypot(p.x - s.x, p.y - s.y) < 16 + s.r
-      ) {
-        p.hp -= s.d;
-        p.flash = 5;
-        return false;
-      }
-    return true;
-  });
+  shots = shots.filter((s) => combat.advance(s, players));
   const alive = players.filter((p) => p.hp > 0).sort((a, b) => b.hp - a.hp);
   if (alive.length <= 1 || ticks <= 0) {
     phase = "result";
     ticks = 135;
     if (alive.length && alive[0].hp !== alive[1]?.hp) {
       alive[0].score++;
+      board.roundWon(alive[0].id, alive[0].score === winsNeeded);
       winner = alive[0].name;
     }
   }
@@ -319,13 +329,19 @@ setInterval(() => {
   tick();
   if (++frame % (phase === "fight" ? 2 : 6)) return;
   for (const s of ws.clients)
-    if (s.readyState === 1 && s.bufferedAmount < 50000)
+    if (s.readyState === 1 && s.bufferedAmount < 50000) {
+      if (s.boardVersion !== board.version) {
+        s.send(JSON.stringify({ standings: board.ranked() }));
+        s.boardVersion = board.version;
+      }
       s.send(
         JSON.stringify(
           {
             players,
             phase,
             shots,
+            blocks: combat.blocks,
+            effects: combat.effects,
             round,
             ticks,
             winner,
@@ -338,4 +354,5 @@ setInterval(() => {
           (k, v) => (k === "input" ? undefined : v),
         ),
       );
+    }
 }, 1000 / 60);
