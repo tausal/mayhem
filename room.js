@@ -4,7 +4,7 @@ const { zoneRadius, closingTicks, distribute, scatter } = require("./round");
 const { dropLoot, collectLoot } = require("./loot");
 const steer = require("./movement");
 const Combat = require("./combat");
-const { maps, seats, mapForRound } = require("./maps");
+const { maps, seats, center, mapForRound } = require("./maps");
 
 const capacity = 8;
 // Match settings the host can pick from in the lobby. The middle value of
@@ -245,7 +245,8 @@ class Room {
     this.shots = [];
     this.ring = 0;
     this.winner = "";
-    const starts = seats(this.players.length, this.round);
+    const starts = seats(this.players.length, this.round, this.arenaIndex);
+    const [cx, cy] = center(this.arenaIndex);
     this.players.forEach((p, i) => {
       this.combat.reset(p);
       const [x, y] = starts[i],
@@ -257,7 +258,7 @@ class Room {
         hp: max,
         vx: 0,
         vy: 0,
-        a: Math.atan2(300 - y, 500 - x),
+        a: Math.atan2(cy - y, cx - x),
         options: null,
         flash: 0,
       });
@@ -267,6 +268,7 @@ class Room {
   move(p) {
     const { players, shots, combat, ring, ticks } = this;
     const has = (name) => p.mods[M[name]];
+    const [cx, cy] = center(this.arenaIndex);
     if (p.input.expires < this.frame) p.input = {};
     let { x = 0, y = 0, a = p.a, fire, dash } = p.input;
     if (p.bot) {
@@ -277,8 +279,8 @@ class Room {
       if (!q) return;
       a = Math.atan2(q.y - p.y, q.x - p.x);
       let d = a + Math.sin(ticks / 52 + p.id) * (dist(q) > 275 ? 1 : 2.4);
-      if (ring && Math.hypot(p.x - 500, p.y - 300) > ring - 40)
-        d = Math.atan2(300 - p.y, 500 - p.x);
+      if (ring && Math.hypot(p.x - cx, p.y - cy) > ring - 40)
+        d = Math.atan2(cy - p.y, cx - p.x);
       x = Math.cos(d);
       y = Math.sin(d);
       fire = Math.random() < 0.08;
@@ -303,7 +305,7 @@ class Room {
       (has("afterburner") ? 1.25 : 1) *
       (p.bot ? 0.82 : 1);
     steer(p, x, y, pace, (u, v, r) => combat.solid(u, v, r));
-    if (ring && Math.hypot(p.x - 500, p.y - 300) > ring) {
+    if (ring && Math.hypot(p.x - cx, p.y - cy) > ring) {
       p.hp -= has("stormSuit") ? 0.325 : 0.65;
       if (p.hp <= 0)
         combat.events.push({ kind: "ko", id: p.id, by: null, cause: "zone" });
@@ -322,6 +324,16 @@ class Room {
       p.slot = has("laser") && !p.laser ? 2 : has("cannon") && !p.blast ? 3 : 1;
       if (p.slot !== 1 && fire)
         combat.action(p, { type: "click", a }, players, shots);
+      // Bots burst their shell once it is close to someone.
+      const close = shots.some(
+        (s) =>
+          s.kind === "shell" &&
+          s.id === p.id &&
+          players.some(
+            (q) => q !== p && q.hp > 0 && Math.hypot(q.x - s.x, q.y - s.y) < 110,
+          ),
+      );
+      if (close) combat.action(p, { type: "detonate" }, players, shots);
     }
     if (p.slot === 1 && fire && p.cd <= 0 && !p.overheated) {
       p.cd = Math.ceil(17 / (1 + has("rapid") * 0.3));
@@ -389,7 +401,7 @@ class Room {
     }
     const { combat, players } = this;
     combat.step();
-    this.ring = zoneRadius(this.ticks);
+    this.ring = zoneRadius(this.ticks, this.arenaIndex);
     combat.tickMines(players);
     for (const p of players) if (p.hp > 0) this.move(p);
     for (const p of players) if (p.pickup && !--p.pickup.life) p.pickup = null;
@@ -398,10 +410,12 @@ class Room {
     if (elapsed % 900 === 0 && elapsed && this.ticks > closingTicks)
       dropLoot(combat, players);
     collectLoot(combat, players);
-    this.shots = combat.intercept(
-      this.shots.filter((s) => combat.advance(s, players)),
-      players,
-    );
+    this.shots = combat
+      .intercept(
+        this.shots.filter((s) => combat.advance(s, players)),
+        players,
+      )
+      .concat(combat.takePending());
     const alive = players.filter((p) => p.hp > 0).sort((a, b) => b.hp - a.hp);
     if (alive.length <= 1 || this.ticks <= 0) {
       this.phase = "result";

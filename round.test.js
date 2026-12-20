@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { zoneRadius, roundTicks, scatter, distribute } = require("./round");
-const { maps, blocked, spawn } = require("./maps");
+const { maps, blocked, spawnsFor } = require("./maps");
 const { upgrades, M } = require("./arsenal");
 const Combat = require("./combat");
 
@@ -46,7 +46,9 @@ test("mine spawns are clear of walls, starting positions and each other", () => 
       for (const m of mines) {
         assert.equal(m.fuse, 0);
         assert.equal(blocked(index, m.x, m.y, 30), false);
-        assert.ok(spawn.every(([x, y]) => Math.hypot(m.x - x, m.y - y) >= 140));
+        assert.ok(
+          spawnsFor(index).every(([x, y]) => Math.hypot(m.x - x, m.y - y) >= 140),
+        );
         assert.ok(
           mines.every(
             (q) => m === q || Math.hypot(m.x - q.x, m.y - q.y) >= 135,

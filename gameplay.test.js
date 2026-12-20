@@ -239,7 +239,11 @@ test("seekers are shot down during a real match tick", () => {
   const r = new Room(1, "Test", new Standings(), () => ++serial);
   r.add(1, "Ana", 0);
   r.add(2, "Ben", 1);
+  // No mines or crates, so nothing random sits between the two shots.
+  r.handle(1, { type: "settings", mines: 0 });
+  r.handle(1, { type: "map", index: 0 });
   r.startMatch();
+  r.combat.loot = [];
   for (let i = 0; i < 150; i++) r.tick();
   const [ana, ben] = r.players;
   Object.assign(ana, { x: 300, y: 300 });
@@ -336,7 +340,7 @@ test("a ricochet bolt hits softer and fades soon after it bounces", () => {
   arena.advance(shot, []);
   assert.ok(shot.bounced);
   assert.equal(shot.vx, -9);
-  assert.equal(shot.d, 13);
+  assert.equal(shot.d, 11);
   assert.ok(shot.life <= 40);
   let alive = 0;
   while (arena.advance(shot, [])) alive++;
@@ -365,4 +369,105 @@ test("new round bonuses: Afterburner, Quick charge and Plating", () => {
   collectLoot(r.combat, r.players);
   assert.equal(ben.max, 125);
   assert.equal(ben.hp, Math.min(100, ben.hp - 25) + 25);
+});
+
+test("large arenas scale the red zone and starting spots to their size", () => {
+  const { zoneRadius } = require("./round");
+  const index = maps.findIndex((m) => m.size);
+  const [w, h] = maps[index].size;
+  assert.equal(zoneRadius(15 * 60, index), Math.hypot(w / 2, h / 2));
+  assert.ok(zoneRadius(15 * 60, index) > zoneRadius(15 * 60, 0));
+  let serial = 100;
+  const r = new Room(1, "Big", new Standings(), () => ++serial);
+  r.add(1, "Ana", 0);
+  r.add(2, "Ben", 1);
+  r.add(3, "Cy", 2);
+  r.handle(1, { type: "map", index });
+  r.startMatch();
+  assert.equal(r.arenaIndex, index);
+  const spots = r.players.map((p) => [p.x, p.y]);
+  assert.deepEqual(spots[0], [w / 2, h - 65]);
+  assert.ok(spots.every(([x, y]) => x > 0 && x < w && y > 0 && y < h));
+  // Ships start facing the middle of this arena.
+  const [x, y] = spots[1];
+  const a = r.players[1].a;
+  assert.ok(Math.abs(a - Math.atan2(h / 2 - y, w / 2 - x)) < 1e-9);
+});
+
+// Cannon shrapnel
+function cannonFight() {
+  const arena = new Combat(0, board);
+  const a = pilot(1, 100, 500),
+    b = pilot(2, 560, 300),
+    players = [a, b];
+  a.mods[M.cannon] = 1;
+  a.slot = 3;
+  const shots = [];
+  arena.action(a, { type: "click", a: 0 }, players, shots);
+  Object.assign(shots[0], { x: 500, y: 300 });
+  return { arena, a, b, players, shots };
+}
+
+test("detonating a shell throws shrapnel that spares the shooter", () => {
+  const { arena, a, b, players, shots } = cannonFight();
+  a.x = 505;
+  a.y = 300; // right on top of their own shell
+  arena.action(a, { type: "detonate" }, players, shots);
+  assert.ok(shots[0].gone);
+  const frags = arena.takePending();
+  assert.equal(frags.length, 10);
+  assert.ok(frags.every((f) => f.frag && f.id === 1 && !f.kind));
+  assert.equal(a.hp, 100, "neither blast nor shrapnel hurts the shooter");
+  // Let the fragments fly; the one heading right finds Ben 60 units away.
+  const blastHp = b.hp;
+  let field = frags;
+  for (let i = 0; i < 30; i++) field = field.filter((s) => arena.advance(s, players));
+  assert.ok(b.hp < blastHp, "shrapnel adds damage on top of the blast");
+  const ko = arena.events.filter((e) => e.kind === "hit" && e.id === 2);
+  assert.ok(ko.some((e) => e.damage === 9), "fragments deal 9 each");
+});
+
+test("shells burst into shrapnel on timeout but not on contact", () => {
+  const timed = cannonFight();
+  timed.shots[0].life = 1;
+  timed.arena.advance(timed.shots[0], timed.players);
+  assert.equal(timed.arena.takePending().length, 10);
+
+  const hit = cannonFight();
+  Object.assign(hit.shots[0], { x: 545, y: 300 });
+  hit.arena.advance(hit.shots[0], hit.players);
+  assert.ok(hit.arena.events.some((e) => e.kind === "boom"));
+  assert.equal(hit.arena.takePending().length, 0);
+});
+
+test("only your own shells detonate and fragments credit the cannon", () => {
+  const { arena, b, players, shots } = cannonFight();
+  arena.action(b, { type: "detonate" }, players, shots);
+  assert.ok(!shots[0].gone, "Ben can't detonate Ana's shell");
+  b.hp = 5;
+  const frag = { id: 1, x: 545, y: 300, vx: 9, vy: 0, r: 3, b: 0, life: 24, d: 9, frag: true };
+  arena.advance(frag, players);
+  const ko = arena.events.find((e) => e.kind === "ko");
+  assert.equal(ko.cause, "cannon");
+});
+
+test("shrapnel joins the field during a real match", () => {
+  let serial = 100;
+  const r = new Room(1, "Test", new Standings(), () => ++serial);
+  r.add(1, "Ana", 0);
+  r.add(2, "Ben", 1);
+  r.handle(1, { type: "settings", mines: 0 });
+  r.handle(1, { type: "map", index: 0 });
+  r.startMatch();
+  r.combat.loot = [];
+  for (let i = 0; i < 150; i++) r.tick();
+  const [ana] = r.players;
+  ana.mods[M.cannon] = 1;
+  r.handle(1, { type: "equip", slot: 3 });
+  r.handle(1, { type: "click", a: Math.PI / 2 });
+  r.tick();
+  r.handle(1, { type: "detonate" });
+  r.tick();
+  assert.equal(r.shots.filter((s) => s.frag).length, 10);
+  assert.ok(!r.shots.some((s) => s.kind === "shell"));
 });

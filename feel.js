@@ -119,7 +119,8 @@ function addShake(amount) {
 
 function handleEvents(events, players) {
   const who = (pilot) => players.find((p) => p.id === pilot);
-  const view = me && !me.spectator && me.hp > 0 ? me : { x: 500, y: 300 };
+  const [w, h] = arenaSize(state?.arenaIndex);
+  const view = me && !me.spectator && me.hp > 0 ? me : { x: w / 2, y: h / 2 };
   for (const e of events) {
     if (e.kind === "hit") {
       const mine = e.by === id;

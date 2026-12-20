@@ -2,7 +2,9 @@ const distance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
 
 // Visibility graph around wall corners, built once per arena.
 class Navigation {
-  constructor(walls) {
+  constructor(walls, [width, height] = [1000, 600]) {
+    this.width = width;
+    this.height = height;
     const rectangles = walls;
     this.rects = rectangles.map(([x, y, w, h]) => [
       x - 8,
@@ -27,7 +29,8 @@ class Navigation {
     }
   }
   clear(a, b) {
-    if (b.x < 7 || b.x > 993 || b.y < 7 || b.y > 593) return false;
+    if (b.x < 7 || b.x > this.width - 7 || b.y < 7 || b.y > this.height - 7)
+      return false;
     const dx = b.x - a.x,
       dy = b.y - a.y;
     for (const [left, top, right, bottom] of this.rects) {

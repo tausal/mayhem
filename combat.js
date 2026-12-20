@@ -1,5 +1,5 @@
 const { laserSeconds, slots, M } = require("./arsenal");
-const { maps, blocked } = require("./maps");
+const { maps, blocked, size } = require("./maps");
 
 const Navigation = require("./navigation");
 
@@ -10,8 +10,11 @@ const seekerRecharge = 8 * 60;
 const interceptMargin = 4;
 // A ricochet bolt hits softer after its bounce and fades out quickly, so
 // spraying bounces across the arena stops being a free kill.
-const bounceDamage = 0.6;
+const bounceDamage = 0.5;
 const bounceLife = 40;
+// A cannon shell detonated by its pilot, or left to time out, also throws
+// shrapnel: small fast fragments that hurt anyone but the shooter.
+const shrapnel = { count: 10, speed: 9, life: 24, damage: 9, r: 3 };
 class Combat {
   loot = [];
   mines = [];
@@ -19,6 +22,8 @@ class Combat {
   // Hits, blocks, knockouts and explosions since the last snapshot, so
   // clients can show damage numbers, a kill feed and screen shake.
   events = [];
+  // Projectiles created mid-step (shrapnel), added to the field next tick.
+  pending = [];
   constructor(index, board) {
     this.index = index;
     this.board = board;
@@ -106,6 +111,14 @@ class Combat {
       p.aiming = false;
       return;
     }
+    if (m.type === "detonate") {
+      for (const s of shots)
+        if (s.kind === "shell" && s.id === p.id && !s.gone) {
+          s.gone = true;
+          this.burst(s, players);
+        }
+      return;
+    }
     if (!Number.isFinite(m.a)) return;
     if (m.type === "missile" && p.mods[M.seeker] && !p.missile) {
       p.missile = seekerRecharge;
@@ -176,7 +189,7 @@ class Combat {
       .filter((p) => p.id !== s.id && p.hp > 0)
       .sort((a, b) => distance(a) - distance(b))[0];
     if (!q) return;
-    this.nav ??= new Navigation(maps[this.index].walls);
+    this.nav ??= new Navigation(maps[this.index].walls, size(this.index));
     this.nav.steer(s, q);
   }
   impact(s, players) {
@@ -201,9 +214,36 @@ class Combat {
     }
     return false;
   }
+  // Shell bursts from a detonation or timeout add shrapnel to the blast.
+  burst(s, players) {
+    this.impact(s, players);
+    for (let i = 0; i < shrapnel.count; i++) {
+      const a = (i / shrapnel.count) * Math.PI * 2 + Math.random() * 0.3;
+      this.pending.push({
+        id: s.id,
+        c: s.c,
+        x: s.x,
+        y: s.y,
+        vx: shrapnel.speed * Math.cos(a),
+        vy: shrapnel.speed * Math.sin(a),
+        r: shrapnel.r,
+        b: 0,
+        life: shrapnel.life,
+        d: shrapnel.damage,
+        frag: true,
+      });
+    }
+    return false;
+  }
+  takePending() {
+    const fresh = this.pending;
+    this.pending = [];
+    return fresh;
+  }
   advance(s, players) {
     if (s.gone) return false;
-    if (--s.life <= 0) return this.impact(s, players);
+    if (--s.life <= 0)
+      return s.kind === "shell" ? this.burst(s, players) : this.impact(s, players);
     if (s.kind === "seeker") this.guide(s, players);
     if (this.solid(s.x + s.vx, s.kind === "seeker" ? s.y + s.vy : s.y, s.r)) {
       if (s.b-- <= 0) return this.impact(s, players);
@@ -230,7 +270,7 @@ class Combat {
         Math.hypot(p.x - s.x, p.y - s.y) < 16 + s.r
       ) {
         if (s.kind) return this.impact(s, players);
-        this.hit(p, s.id, s.d, players);
+        this.hit(p, s.id, s.d, players, s.frag ? "cannon" : "blaster");
         return false;
       }
     }

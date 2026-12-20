@@ -81,6 +81,7 @@ function updateTouch(playing) {
     if (b.textContent !== label + delay(cd)) b.textContent = label + delay(cd);
   }
   $("cancelTap").hidden = !me.aiming;
+  $("burstTap").hidden = !shellInFlight();
   const label = [
     "",
     "Aim & fire",
@@ -97,6 +98,7 @@ for (const b of document.querySelectorAll("[data-slot]")) {
 }
 $("dashTap").onpointerdown = () => input(true);
 $("seekTap").onpointerdown = () => send("missile", { a: aimAngle() });
+$("burstTap").onpointerdown = () => send("detonate");
 $("cancelTap").onpointerdown = () => {
   resetRight();
   send("cancel");

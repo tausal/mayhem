@@ -31,7 +31,7 @@ const Arsenal = (() => {
     [
       "cannon",
       "Blast cannon",
-      "Explode on impact for area damage. 1.5s reload.",
+      "Explodes on impact. Press E to burst it into shrapnel. 1.5s reload.",
       "3",
     ],
     [

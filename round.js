@@ -1,11 +1,13 @@
-const { blocked, spawn } = require("./maps");
+const { blocked, spawnsFor, size } = require("./maps");
 const { permanent, roundBonuses, deal, grant } = require("./arsenal");
 
 const roundTicks = 60 * 60;
 const closingTicks = 15 * 60;
-function zoneRadius(remaining) {
+// The zone closes on the arena centre from its far corners.
+function zoneRadius(remaining, index = 0) {
   if (remaining > closingTicks) return 0;
-  return Math.max(1, (Math.hypot(500, 300) * remaining) / closingTicks);
+  const [w, h] = size(index);
+  return Math.max(1, (Math.hypot(w / 2, h / 2) * remaining) / closingTicks);
 }
 
 // Pilots this many round wins behind the leader get a free round bonus.
@@ -47,8 +49,10 @@ function scatter(index, count = 5) {
 
 function layMines(index, count) {
   const pool = [];
-  for (let x = 50; x < 1000; x += 50)
-    for (let y = 50; y < 600; y += 50) {
+  const [w, h] = size(index);
+  const spawn = spawnsFor(index);
+  for (let x = 50; x < w; x += 50)
+    for (let y = 50; y < h; y += 50) {
       if (blocked(index, x, y, 30)) continue;
       if (spawn.some(([a, b]) => Math.hypot(a - x, b - y) < 140)) continue;
       pool.push({ x, y, fuse: 0 });

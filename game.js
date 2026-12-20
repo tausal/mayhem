@@ -1,5 +1,10 @@
 const $ = (id) => document.getElementById(id);
 const { upgrades, M, permanent } = Arsenal;
+// Arena size in world units. Larger arenas are drawn scaled to fit.
+const arenaSize = (index) => maps?.[index]?.size ?? [1000, 600];
+// True while one of your cannon shells is still flying.
+const shellInFlight = () =>
+  state?.shots.some((s) => s.kind === "shell" && s.id === id);
 // Abilities show "Touch" instead of a key on touch screens.
 const isAbility = (i) => i >= M.dash && i < permanent;
 let stickX = 0,
@@ -116,7 +121,7 @@ function connect() {
       return;
     }
     // Watchers get a stand-in ship with no hull so the spectating view applies.
-    const p = s.players.find((p) => p.id === id) ?? spectator();
+    const p = s.players.find((p) => p.id === id) ?? spectator(s.arenaIndex);
     if (s.phase === "fight" && state?.phase === "fight")
       for (const q of s.players) {
         const old = state.players.find((t) => t.id === q.id);
@@ -182,14 +187,15 @@ function connect() {
 let standings = [],
   lobbyList = [],
   choices = {};
-function spectator() {
+function spectator(index) {
+  const [w, h] = arenaSize(index);
   return {
     id,
     spectator: true,
     hp: 0,
     max: 0,
-    x: 500,
-    y: 300,
+    x: w / 2,
+    y: h / 2,
     slot: 1,
     heat: 0,
     mods: upgrades.map(() => 0),
@@ -350,13 +356,14 @@ function buildMaps() {
       canvas.width = 500;
       canvas.height = 300;
       const ctx = canvas.getContext("2d");
-      ctx.scale(0.5, 0.5);
+      const [w, h] = arenaSize(index);
+      ctx.scale(500 / w, 300 / h);
       ctx.fillStyle = map.colors[0];
-      ctx.fillRect(0, 0, 1000, 600);
+      ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = map.colors[1];
-      for (let i = 0; i < 1000; i += 80) {
-        ctx.fillRect(i, 0, 5, 600);
-        ctx.fillRect(0, i, 1000, 5);
+      for (let i = 0; i < w; i += 80) {
+        ctx.fillRect(i, 0, 5, h);
+        ctx.fillRect(0, i, w, 5);
       }
       ctx.fillStyle = map.colors[4];
       for (const wall of map.walls) ctx.fillRect(...wall);
@@ -548,6 +555,7 @@ onkeydown = (e) => {
       send("equip", { slot: Number(e.code.at(-1)) });
     }
     if (e.code === "KeyQ") send("missile", { a: aimAngle() });
+    if (e.code === "KeyE") send("detonate");
     if (e.code === "Escape") send("cancel");
   }
   keys[e.code] = true;
@@ -575,8 +583,8 @@ function aim(e) {
   stickAngle = null;
   const r = arena.getBoundingClientRect();
   mouse = {
-    x: ((e.clientX - r.left) * 1000) / r.width,
-    y: ((e.clientY - r.top) * 600) / r.height,
+    x: ((e.clientX - r.left) * arena.width) / r.width,
+    y: ((e.clientY - r.top) * arena.height) / r.height,
   };
 }
 let aimPointer = null;
@@ -672,7 +680,7 @@ function draw() {
       : me.aiming
         ? "Click to fire · Right click to cancel"
         : "Click to aim · Click again to fire",
-    "Click to fire",
+    shellInFlight() ? "E to burst into shrapnel" : "Click to fire · E to burst",
   ];
   if (!touchMode)
     $("stats").replaceChildren(
@@ -835,6 +843,12 @@ requestAnimationFrame(animate);
 function paint(now) {
   const dt = Math.max(0, Math.min(2, (now - lastPaint) * 0.03));
   lastPaint = now;
+  // Resize the canvas for this arena; CSS keeps it the same size on screen.
+  const [w, h] = arenaSize(state.arenaIndex);
+  if (arena.width !== w || arena.height !== h) {
+    arena.width = w;
+    arena.height = h;
+  }
   withShake(dt, () => paintScene(dt, now));
 }
 function paintScene(dt, now) {
@@ -851,16 +865,17 @@ function paintScene(dt, now) {
   );
   const oldShots = new Map(previousFrame?.shots.map((s) => [s.uid, s]));
   const shots = state.shots.map((s) => blend(s, oldShots.get(s.uid), t));
-  box(0, 0, 1000, 600, floor);
-  for (let i = 0; i < 1000; i += 40) {
-    box(i, 0, 1, 600, grid);
-    box(0, i, 1000, 1, grid);
+  const [w, h] = [arena.width, arena.height];
+  box(0, 0, w, h, floor);
+  for (let i = 0; i < w; i += 40) {
+    box(i, 0, 1, h, grid);
+    box(0, i, w, 1, grid);
   }
   if (ring) {
     g.fillStyle = "#ff235344";
     g.beginPath();
-    g.rect(0, 0, 1000, 600);
-    g.arc(500, 300, ring, 0, Math.PI * 2);
+    g.rect(0, 0, w, h);
+    g.arc(w / 2, h / 2, ring, 0, Math.PI * 2);
     g.fill("evenodd");
   }
   for (const [x, y, w, h] of walls) {
@@ -919,7 +934,7 @@ function paintScene(dt, now) {
       g.filter = p.flash ? "brightness(3)" : "none";
       ship(g, p.x, p.y, p.a, p.c, 1.8, p.burst);
       g.filter = "none";
-      const x = Math.max(52, Math.min(948, p.x)),
+      const x = Math.max(52, Math.min(w - 52, p.x)),
         y = p.y < 45 ? p.y + 35 : p.y - 28;
       box(x - 22, y, 44, 4, "#474362");
       box(x - 22, y, (44 * Math.max(0, p.hp)) / p.max, 4, palette[p.c]);
@@ -943,7 +958,7 @@ function paintScene(dt, now) {
       );
       if (p.pickup) {
         const label = "+ " + upgrades[p.pickup.mod][0],
-          cx = Math.max(68, Math.min(932, p.x)),
+          cx = Math.max(68, Math.min(w - 68, p.x)),
           cy = p.y > 90 ? p.y - 64 : p.y + 60;
         box(cx - 63, cy - 15, 126, 21, "#081e24");
         g.fillStyle = "#65ffc4";
@@ -957,7 +972,7 @@ function drawAbilities(walls, players) {
     g.lineWidth = width;
     g.beginPath();
     g.moveTo(x, y);
-    g.lineTo(x + 1200 * Math.cos(a), y + 1200 * Math.sin(a));
+    g.lineTo(x + 2000 * Math.cos(a), y + 2000 * Math.sin(a));
     g.stroke();
   };
   g.save();

@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const Combat = require("./combat");
 const { dropLoot, collectLoot } = require("./loot");
 const { scatter, distribute } = require("./round");
-const { maps, spawn } = require("./maps");
+const { maps, spawnsFor } = require("./maps");
 const { upgrades, M } = require("./arsenal");
 
 function pilot(id, x, y) {
@@ -56,8 +56,8 @@ test("repair kit grants immediate health capped at max", () => {
 test("seekers navigate every spawn pair without wall impact before timeout", () => {
   maps.forEach((map, i) => {
     const arena = new Combat(i, {});
-    for (const [x, y] of spawn)
-      for (const [u, v] of spawn) {
+    for (const [x, y] of spawnsFor(i))
+      for (const [u, v] of spawnsFor(i)) {
         if (x === u && y === v) continue;
         const p = pilot(1, x, y),
           q = pilot(2, u, v),

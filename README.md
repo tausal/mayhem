@@ -74,16 +74,16 @@ Open the host address in a browser on the same network. Touch controls appear au
 - Drag the right stick to aim and fire the blaster, or hold a target on the arena. Both sticks work together.
 - Use the buttons below the arena for unlocked gear, Dash and Seeker. The missile launches in your aim direction and homes in on an opponent.
 - With Laser selected, drag the right stick to line up a shot. Lift, then touch and release it again to fire. You can also tap the arena twice or use Cancel aim.
-- With Cannon selected, drag the right stick and release to shoot, or tap a target directly.
+- With Cannon selected, drag the right stick and release to shoot, or tap a target directly. While your shell is flying, tap **Burst** to break it into shrapnel.
 
 ### Loadout
 
 - **1 · Blaster** is always available. Hold left click to fire. Heavy shot, Rapid fire, Ricochet, Split shot and Mega shot modify this weapon.
   - **Heat:** every shot heats the blaster, shown as an orange bar under your ship. Holding the trigger overheats it after roughly 2–3 seconds (about ten volleys), and it locks for about a second while it cools. Short bursts never overheat.
-  - **Ricochet** bolts bounce once. After the bounce they deal 60% damage and fade within two thirds of a second.
+  - **Ricochet** bolts bounce once. After the bounce they deal half damage and fade within two thirds of a second.
   - **Ricochet and Split shot** can't be held together. Once you have one, the other is no longer offered.
 - **2 · Laser** unlocks a piercing shot. Click once to show a targeting line visible to everyone. Move your mouse to aim, then click again to fire through all walls and ships for 55 damage. Right click or Escape cancels aim. A shot recharges in 15 seconds.
-- **3 · Blast cannon** fires an explosive shell per click. It bursts on contact or after 2.5 seconds, dealing more damage near the center. Reload takes 1.5 seconds.
+- **3 · Blast cannon** fires an explosive shell per click. It bursts on contact or after 2.5 seconds, dealing more damage near the center. Reload takes 1.5 seconds. Press **E** while the shell is flying to burst it early. A shell you burst, or one that times out, also throws ten pieces of shrapnel in every direction, 9 damage each. Shrapnel never hurts you, and a shell that hits something directly explodes without shrapnel.
 - **Q · Seeker** launches toward the cursor and turns toward the nearest opponent. It steers around walls. It explodes on impact or after three seconds, deals up to 52 damage and recharges in eight seconds. Opponents can shoot it down: a blaster bolt, cannon shell, laser beam or their own seeker destroys it on contact without an explosion. Your own shots pass through your seeker.
 - **Space · Dash** bursts along your movement direction or aim every 2.5 seconds once unlocked.
 
@@ -104,6 +104,12 @@ Join or create a lobby to see the map previews. Each lobby's host picks the star
 - **Crossroads** splits the arena into four quarters around an open junction. Best for 3–6 players.
 - **Hive** packs staggered pillars everywhere for close-range brawls. Best for 4–8 players.
 - **Halo** surrounds the center with a broken ring to hold as the zone closes. Best for 3–6 players.
+
+**Large arenas** are 1300 by 780 instead of 1000 by 600, so there's about 70% more ground. They're drawn scaled down to fit the same screen, so ships look a little smaller and everyone still sees the whole arena. They're built for three players. Three ships start at bottom-center, top-left and top-right, and each layout mirrors left to right so the two top corners are equal.
+
+- **Bastion** gives each start a bunker of cover around an open hub with three posts. Best for 3–4 players.
+- **Trident** splits the arena into three walled lanes that meet in a central hub. Best for 3 players.
+- **Badlands** is wide open ground with scattered rocks, for long-range fights. Best for 3–5 players.
 
 Each preview shows the player count the arena suits best. Starting positions depend on how many ships are playing, so they always start as far apart as possible. Two ships face each other from the left and right, three start in a wide triangle, and four start in the corners. Everyone moves to a different starting position each round, so nobody keeps the most exposed spot.
 

@@ -1,12 +1,14 @@
-const { spawn } = require("./maps");
+const { spawnsFor, size } = require("./maps");
 const { upgrades, permanent, M } = require("./arsenal");
 
 // Use the existing round-only upgrades so collection never changes a loadout.
 function dropLoot(combat, players) {
   if (combat.loot.length >= 3) return;
   const points = [];
-  for (let x = 70; x < 950; x += 40)
-    for (let y = 60; y < 560; y += 40) {
+  const [w, h] = size(combat.index);
+  const spawn = spawnsFor(combat.index);
+  for (let x = 70; x < w - 50; x += 40)
+    for (let y = 60; y < h - 40; y += 40) {
       if (combat.solid(x, y, 26)) continue;
       if (spawn.some(([a, b]) => Math.hypot(x - a, y - b) < 110)) continue;
       if (players.some((p) => p.hp > 0 && Math.hypot(x - p.x, y - p.y) < 80))

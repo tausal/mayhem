@@ -1,17 +1,28 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { maps, spawn, seats, blocked, mapForRound } = require("./maps");
+const {
+  maps,
+  spawn,
+  spawnsFor,
+  size,
+  center,
+  seats,
+  blocked,
+  mapForRound,
+} = require("./maps");
 
 for (const [index, map] of maps.entries()) {
   test(map.name + " has solid walls and eight routes to the center", () => {
+    const [width, height] = size(index);
+    assert.equal(width * 3, height * 5, "arenas keep the 5:3 screen shape");
     for (const [x, y, w, h] of map.walls) {
       assert.ok(
-        x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 1000 && y + h <= 600,
+        x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height,
       );
       assert.ok(blocked(index, x + w / 2, y + h / 2, 5));
     }
     // Flood fill from the final safe zone in 5 px steps with ship clearance.
-    const queue = [[500, 300]];
+    const queue = [center(index)];
     const seen = new Set();
     for (const [x, y] of queue) {
       const key = x + "," + y;
@@ -19,8 +30,9 @@ for (const [index, map] of maps.entries()) {
       seen.add(key);
       queue.push([x + 5, y], [x - 5, y], [x, y + 5], [x, y - 5]);
     }
-    assert.equal(new Set(spawn.map(String)).size, 8);
-    for (const point of spawn)
+    const points = spawnsFor(index);
+    assert.equal(new Set(points.map(String)).size, 8);
+    for (const point of points)
       assert.ok(seen.has(String(point)), "unreachable spawn " + point);
   });
 
@@ -46,7 +58,8 @@ test("every player count gets distinct, well spread starting seats", () => {
     const starts = seats(n, 1);
     assert.equal(starts.length, n);
     assert.equal(new Set(starts.map(String)).size, n);
-    for (const point of starts) assert.ok(spawn.includes(point));
+    for (const point of starts)
+      assert.ok(spawn.some((p) => String(p) === String(point)));
     // Never worse than handing out the first n spawn points.
     if (n > 1) assert.ok(closest(starts) >= closest(spawn.slice(0, n)));
   }
@@ -70,7 +83,28 @@ test("every arena advertises a tip and a player-count range", () => {
   assert.equal(new Set(maps.map((m) => m.name)).size, maps.length);
   for (const map of maps) {
     assert.ok(map.tip.length > 10, map.name);
-    assert.match(map.best, /^\d–\d$/, map.name);
+    assert.match(map.best, /^\d(–\d)?$/, map.name);
     assert.equal(map.colors.length, 5, map.name);
+  }
+});
+
+test("large arenas give three pilots a wide, fair triangle", () => {
+  const large = maps
+    .map((map, index) => ({ map, index }))
+    .filter(({ map }) => map.size);
+  assert.ok(large.length >= 3);
+  for (const { map, index } of large) {
+    const [w, h] = size(index);
+    assert.ok(w > 1000 && h > 600, map.name);
+    const [bottom, left, right] = seats(3, 1, index);
+    assert.deepEqual(bottom, [w / 2, h - 65]);
+    // Both top corners are equally far from the bottom start.
+    const reach = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    assert.equal(reach(bottom, left), reach(bottom, right));
+    assert.ok(closest([bottom, left, right]) > 800, map.name);
+    // Walls mirror left to right so the two top corners are equal.
+    const mirrored = (x, y, ww, hh) => [w - x - ww, y, ww, hh].join();
+    const set = new Set(map.walls.map((r) => r.join()));
+    for (const r of map.walls) assert.ok(set.has(mirrored(...r)), map.name + " " + r);
   }
 });

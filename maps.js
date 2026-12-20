@@ -1,15 +1,24 @@
-const spawn = [
-  [85, 300],
-  [915, 300],
-  [500, 65],
-  [500, 535],
-  [85, 65],
-  [915, 535],
-  [915, 65],
-  [85, 535],
-];
+// Arenas are 1000 by 600 unless a map sets a larger size. Larger arenas
+// keep the same 5:3 shape and are drawn scaled down to fit the screen.
+const standard = [1000, 600];
 
-// Rectangles are [x, y, width, height] in the 1000 by 600 arena.
+// The eight starting points for an arena of a given size: left, right, top,
+// bottom, then the four corners.
+function spawnPoints([w, h]) {
+  return [
+    [85, h / 2],
+    [w - 85, h / 2],
+    [w / 2, 65],
+    [w / 2, h - 65],
+    [85, 65],
+    [w - 85, h - 65],
+    [w - 85, 65],
+    [85, h - 65],
+  ];
+}
+const spawn = spawnPoints(standard);
+
+// Rectangles are [x, y, width, height] in arena units.
 const maps = [
   {
     name: "Overdrive",
@@ -130,14 +139,92 @@ const maps = [
       [620, 380, 50, 50],
     ],
   },
+  // Large arenas for three pilots. Three ships start bottom-centre,
+  // top-left and top-right, so each layout mirrors left to right.
+  {
+    name: "Bastion",
+    tip: "Three fortified starts around an open hub. Hold your base or raid.",
+    best: "3–4",
+    size: [1300, 780],
+    colors: ["#0f1a16", "#1a2e27", "#4fd8a2", "#2a6650", "#b8ffe2"],
+    walls: [
+      // Corner bunkers: an L of cover facing the middle.
+      [200, 160, 150, 30],
+      [200, 190, 30, 110],
+      [950, 160, 150, 30],
+      [1070, 190, 30, 110],
+      // Bottom bunker: a low wall with two posts.
+      [555, 575, 190, 30],
+      [470, 625, 30, 70],
+      [800, 625, 30, 70],
+      // Hub: three posts in a triangle around the centre.
+      [610, 255, 80, 34],
+      [470, 430, 40, 80],
+      [790, 430, 40, 80],
+      // Flank rocks along the outer lanes.
+      [330, 420, 60, 60],
+      [910, 420, 60, 60],
+      [620, 120, 60, 40],
+    ],
+  },
+  {
+    name: "Trident",
+    tip: "Three walled lanes meet in one hub. Pick your lane, or cross early.",
+    best: "3",
+    size: [1300, 780],
+    colors: ["#0b1720", "#142a3a", "#3aa0d8", "#173d57", "#9ad8ff"],
+    walls: [
+      // The spine splits the two top starts.
+      [635, 150, 30, 180],
+      // Long walls shelter the bottom lane from the top two.
+      [170, 470, 330, 30],
+      [800, 470, 330, 30],
+      // Hub posts on either side of the open centre.
+      [540, 370, 40, 40],
+      [720, 370, 40, 40],
+      // Cover inside each lane.
+      [300, 250, 60, 60],
+      [940, 250, 60, 60],
+      [410, 610, 60, 50],
+      [830, 610, 60, 50],
+    ],
+  },
+  {
+    name: "Badlands",
+    tip: "Wide open ground with scattered rocks. Long shots, nowhere to hide.",
+    best: "3–5",
+    size: [1300, 780],
+    colors: ["#1a120c", "#2e2016", "#c8763a", "#5c3419", "#ffb27a"],
+    walls: [
+      [190, 200, 70, 50],
+      [1040, 200, 70, 50],
+      [330, 90, 50, 80],
+      [920, 90, 50, 80],
+      [420, 300, 90, 40],
+      [790, 300, 90, 40],
+      [610, 200, 80, 50],
+      [250, 470, 60, 90],
+      [990, 470, 60, 90],
+      [480, 560, 70, 50],
+      [750, 560, 70, 50],
+      [620, 450, 60, 60],
+      [120, 600, 60, 40],
+      [1120, 600, 60, 40],
+    ],
+  },
 ];
 
+const size = (index) => maps[index].size ?? standard;
+const center = (index) => size(index).map((n) => n / 2);
+const spawnsFor = (index) => spawnPoints(size(index));
+
 function blocked(arenaIndex, x, y, r) {
+  const [width, height] = size(arenaIndex);
   return (
     x < r ||
-    x > 1000 - r ||
+    x > width - r ||
     y < r ||
-    y > 600 - r ||
+    y > height - r ||
     maps[arenaIndex].walls.some(
       ([u, v, w, h]) =>
         x > u - r && x < u + w + r && y > v - r && y < v + h + r,
@@ -158,11 +245,12 @@ const layouts = {
   8: [0, 1, 2, 3, 4, 5, 6, 7],
 };
 // Rotate seats every round so nobody keeps the lonely or crowded corner.
-function seats(count, round = 1) {
+function seats(count, round = 1, index = 0) {
+  const points = spawnsFor(index);
   const layout = layouts[count] ?? layouts[8];
   return Array.from(
     { length: count },
-    (_, i) => spawn[layout[(i + round - 1) % layout.length]],
+    (_, i) => points[layout[(i + round - 1) % layout.length]],
   );
 }
 
@@ -170,4 +258,13 @@ function mapForRound(selected, rotate, round) {
   return (selected + (rotate ? round - 1 : 0)) % maps.length;
 }
 
-module.exports = { maps, spawn, seats, blocked, mapForRound };
+module.exports = {
+  maps,
+  spawn,
+  spawnsFor,
+  size,
+  center,
+  seats,
+  blocked,
+  mapForRound,
+};
