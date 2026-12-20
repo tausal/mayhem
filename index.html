@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Upgrade Mayhem</title>
-    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/style.css?v=lobbies" />
     <link rel="icon" href="data:," />
   </head>
   <body>
@@ -14,6 +14,16 @@
           <path d="M11 1h11l-9 10h6L4 24l5-11H2z" /></svg
         >LAN ARCADE
       </div>
+      <button
+        id="chatButton"
+        aria-label="Open chat"
+        title="Chat (Enter)"
+        aria-haspopup="dialog"
+      >
+        <svg viewBox="0 0 24 24">
+          <path d="M3 4h18v13H9l-6 4z M7 9h10M7 13h6" /></svg
+        ><span>Chat</span>
+      </button>
       <button
         id="scores"
         aria-label="Session leaderboard"
@@ -30,6 +40,33 @@
       <span id="status">Connecting</span
       ><button id="sound" aria-label="Toggle sound"></button>
     </header>
+    <aside id="chatToast" hidden aria-live="polite"></aside>
+    <dialog id="chat" aria-labelledby="chatTitle">
+      <div class="row">
+        <h2 id="chatTitle">Game chat</h2>
+        <button id="quiet" aria-pressed="false">Mute alerts</button>
+        <button id="closeChat" aria-label="Close chat">×</button>
+      </div>
+      <div id="chatJoin">
+        <p>Join or create a lobby to chat with the players in it.</p>
+        <button id="goToSetup">Go to lobbies</button>
+      </div>
+      <div id="messages" role="log" aria-live="polite"></div>
+      <form id="compose">
+        <input
+          id="message"
+          aria-label="Chat message"
+          placeholder="Message your lobby"
+          autocomplete="off"
+          maxlength="160"
+          required
+        /><button>Send</button>
+      </form>
+      <small
+        >Everyone in your lobby can read your messages. Play continues while you
+        chat.</small
+      >
+    </dialog>
     <dialog id="board" aria-labelledby="boardTitle">
       <div class="row">
         <h2 id="boardTitle">Session leaderboard</h2>
@@ -37,8 +74,8 @@
       </div>
       <div id="boardBody"></div>
       <p>
-        Ranked by match wins, then rounds won, then KOs. Resets when the last
-        human leaves.
+        Ranked by match wins, then rounds won, then KOs. Scores last until the
+        server stops.
       </p>
     </dialog>
     <main id="home">
@@ -65,7 +102,14 @@
             />
             <label>Ship color</label>
             <div id="colors"></div>
-            <button class="yellow" id="join">Join lobby <b>→</b></button>
+            <label for="lobbyName">Lobby name <small>Optional</small></label>
+            <input
+              id="lobbyName"
+              maxlength="24"
+              placeholder="Your name's lobby"
+              autocomplete="off"
+            />
+            <button class="yellow" id="join">Create lobby <b>→</b></button>
           </form>
           <div id="room" hidden>
             <div id="roster"></div>
@@ -73,6 +117,12 @@
               <button id="leave">Leave</button
               ><button id="bot">+ Add bot</button>
             </div>
+            <fieldset id="mode">
+              <legend>Upgrades</legend>
+              <button id="classic">Pick one of five</button
+              ><button id="random">Random</button>
+            </fieldset>
+            <div id="modeHint"></div>
             <button class="yellow" id="start">Start match</button>
             <p id="wait"></p>
           </div>
@@ -91,6 +141,19 @@
             ><input type="checkbox" id="rotate" /> Rotate maps each round</label
           >
         </section>
+        <section class="panel" id="lobbies">
+          <h2>
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M3 5h18v5H3z M3 14h18v5H3z M7 7.5h.01M7 16.5h.01"
+              /></svg
+            >Lobbies <small id="lobbyCount"></small>
+          </h2>
+          <div id="lobbyList"></div>
+          <p class="hint">
+            Pick your name and color, then join a lobby or create your own.
+          </p>
+        </section>
         <section class="panel guide" id="guide">
           <h2>
             <svg viewBox="0 0 24 24">
@@ -100,8 +163,9 @@
             >How to play
           </h2>
           <p>
-            Last ship standing wins the round. Pick one of five upgrades between
-            rounds.
+            Last ship standing wins the round. Collect green crates for round
+            bonuses. Shoot mines to trigger a blast. The red zone closes after
+            45 seconds.
             <strong>First to 3 wins!</strong>
           </p>
           <div class="controls">
@@ -123,15 +187,32 @@
       </div>
     </main>
     <section id="play" hidden>
+      <div id="pads" hidden>
+        <div class="pad" id="movePad" aria-label="Movement joystick">
+          <i></i><span>Move</span>
+        </div>
+        <div class="pad" id="aimPad" aria-label="Aim and fire joystick">
+          <i></i><span>Aim &amp; fire</span>
+        </div>
+      </div>
       <div id="hud"></div>
       <div class="field">
-        <canvas id="arena" width="1000" height="600"></canvas>
+        <canvas id="arena" draggable="false" width="1000" height="600"></canvas>
         <div id="overlay"></div>
       </div>
       <div id="stats"></div>
+      <div id="touchGear" hidden>
+        <button data-slot="1">Blaster</button
+        ><button data-slot="2">Laser</button>
+        <button data-slot="3">Cannon</button
+        ><button data-slot="4">Blocks</button> <button id="dashTap">Dash</button
+        ><button id="seekTap">Seeker</button>
+        <button id="cancelTap">Cancel aim</button>
+      </div>
     </section>
     <script src="/art.js"></script>
     <script src="/arsenal.js"></script>
-    <script src="/game.js"></script>
+    <script src="/game.js?v=lobbies"></script>
+    <script src="/touch.js"></script>
   </body>
 </html>

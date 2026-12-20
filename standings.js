@@ -1,37 +1,41 @@
-// One board per server lobby. Only the server records outcomes.
+// One board per server process. Browser IDs stay private to the server.
 class Standings {
   entries = new Map();
   version = 0;
 
-  join({ id, name, c, bot }) {
+  join({ id, name, c, bot = false }, browserId) {
+    const owner = bot
+      ? "bot"
+      : browserId
+        ? "browser:" + browserId
+        : "socket:" + id;
+    // A tab can switch pilots without overwriting its previous results.
     const previous = this.entries.get(id);
-    if (previous && previous.name !== name) {
-      // Changing pilots in the same tab leaves the old pilot's results intact.
+    if (previous) {
       this.entries.set(Symbol(), { ...previous, id: null });
       this.entries.delete(id);
     }
-    const row = this.entries.get(id) || {
-      id,
-      name,
-      bot,
-      wins: 0,
-      rounds: 0,
-      kos: 0,
-    };
-    this.entries.set(id, { ...row, c, active: true });
+    let row = { wins: 0, rounds: 0, kos: 0 };
+    for (const [key, entry] of this.entries) {
+      if (!entry.active && entry.owner === owner && entry.name === name) {
+        row = entry;
+        this.entries.delete(key);
+        break;
+      }
+    }
+    this.entries.set(id, { ...row, id, owner, name, bot, c, active: true });
     this.version++;
+  }
+
+  markPlaying(players) {
+    for (const player of players) this.entries.get(player.id).played = true;
   }
 
   leave(id) {
     const row = this.entries.get(id);
     if (!row) return;
-    if (!row.rounds && !row.kos) this.entries.delete(id);
+    if (!row.played && !row.rounds && !row.kos) this.entries.delete(id);
     else row.active = false;
-    this.version++;
-  }
-
-  clear() {
-    this.entries.clear();
     this.version++;
   }
 
@@ -57,7 +61,8 @@ class Standings {
     let rank = 1;
     return rows.map((row, i) => {
       if (i && compare(rows[i - 1], row)) rank = i + 1;
-      return { ...row, rank };
+      const { owner, played, ...publicRow } = row;
+      return { ...publicRow, rank };
     });
   }
 }

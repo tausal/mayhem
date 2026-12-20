@@ -46,7 +46,7 @@ test("locked slots and missile cannot be activated", () => {
   assert.equal(shots.length, 0);
 });
 
-test("laser waits for click two, pierces walls, then locks for five seconds", () => {
+test("laser waits for click two, pierces walls, then locks for 15 seconds", () => {
   const { p, q, act, combat, kos } = fixture();
   p.mods[8] = 1;
   act("equip", { slot: 2 });
@@ -58,7 +58,7 @@ test("laser waits for click two, pierces walls, then locks for five seconds", ()
   act("click", { a: 1 });
   act("click");
   assert.equal(q.hp, 45);
-  assert.equal(p.laser, 300);
+  assert.equal(p.laser, 900);
   act("equip", { slot: 1 });
   act("equip", { slot: 2 });
   act("click");

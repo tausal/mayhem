@@ -347,7 +347,7 @@ small,
 }
 #maps {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 10px;
   margin-top: 14px;
 }
@@ -568,4 +568,517 @@ td small {
     letter-spacing: 0;
     font-size: 10px;
   }
+}
+.matchActions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  color: #c7c9dc;
+  font-size: 14px;
+}
+#overlay .matchActions button {
+  min-width: 145px;
+  width: auto;
+}
+#overlay:has(.matchActions) {
+  overflow: auto;
+  justify-content: safe center;
+}
+
+#arena,
+.pad,
+#touchGear {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.touch.inGame {
+  --stick: clamp(92px, 14vw, 156px);
+  --lane: calc(var(--stick) + 20px);
+  max-width: none;
+  padding: 0 8px;
+  min-height: 100dvh;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.touch.inGame header {
+  height: 52px;
+}
+.touch #play {
+  max-width: none;
+  text-align: center;
+}
+.touch #hud {
+  margin: auto;
+  justify-content: center;
+  font-size: 13px;
+  gap: 2px 14px;
+  padding: 6px 0;
+  min-height: 32px;
+}
+.touch #stats {
+  justify-content: center;
+  min-height: 28px;
+  padding: 4px;
+  font-size: 13px;
+}
+.touch .field {
+  width: min(
+    100%,
+    calc((100dvh - 192px) * 1.655),
+    calc(100vw - var(--lane) * 2)
+  );
+  margin: auto;
+}
+#touchGear:not([hidden]) {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px 0;
+}
+#touchGear button {
+  min-height: 44px;
+  padding: 6px 14px;
+  font-size: 14px;
+}
+#touchGear button[aria-pressed="true"] {
+  background: #ffdb46;
+  color: #151324;
+}
+.pad {
+  position: fixed;
+  bottom: 23dvh;
+  left: 10px;
+  z-index: 2;
+  width: var(--stick);
+  height: var(--stick);
+  border-radius: 50%;
+  background: radial-gradient(circle, #2b2651, #15162a);
+  border: 2px solid #645499;
+  box-shadow: inset 0 0 0 6px #13162b;
+  display: grid;
+  place-items: center;
+  color: #53ddff;
+}
+.pad::before {
+  content: "";
+  position: absolute;
+  inset: 15%;
+  border: 1px dashed currentColor;
+  border-radius: 50%;
+  opacity: 0.4;
+}
+.pad i {
+  width: 36%;
+  height: 36%;
+  background: currentColor;
+  box-shadow:
+    0 0 18px #ffffff24,
+    inset 0 -5px #120a3030;
+  border-radius: 50%;
+}
+.pad span {
+  position: absolute;
+  top: calc(100% + 7px);
+  font-size: 13px;
+}
+#aimPad {
+  left: auto;
+  right: 10px;
+  color: #ffdc51;
+}
+.touch .field:has(#overlay:not(:empty)) {
+  width: min(100%, calc((100dvh - 124px) * 1.65));
+}
+.touch #overlay:has(.choices),
+.touch #overlay:has(.matchActions) {
+  position: fixed;
+  z-index: 3;
+  padding: 8px;
+  background: #08091bf5;
+  overflow: auto;
+  justify-content: safe center;
+}
+@media (orientation: portrait) {
+  .touch.inGame {
+    --stick: clamp(110px, 22vw, 180px);
+  }
+  .touch .field {
+    width: min(100%, calc((100dvh - 230px - var(--stick)) * 1.65));
+  }
+  .pad {
+    bottom: clamp(44px, calc(45dvh - 24vw - 120px), 21dvh);
+    left: 5vw;
+  }
+  #aimPad {
+    right: 5vw;
+  }
+  #touchGear button {
+    font-size: 12px;
+    padding: 4px 9px;
+  }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .touch.inGame header {
+    position: fixed;
+    top: 5px;
+    left: 8px;
+    z-index: 2;
+    gap: 5px;
+  }
+  .touch.inGame .brand,
+  .touch.inGame #status,
+  .touch.inGame #scores span {
+    display: none;
+  }
+  .touch #hud {
+    font-size: 11px;
+    width: calc(100% - 200px);
+    gap: 1px 7px;
+    min-height: 24px;
+    padding: 2px;
+  }
+  .touch #stats {
+    font-size: 11px;
+    min-height: 20px;
+    padding: 2px;
+  }
+  .touch .field {
+    width: min(calc((100dvh - 115px) * 1.65), calc(100vw - var(--lane) * 2));
+  }
+  #touchGear button {
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  .touch #overlay:has(.choices) {
+    gap: 6px;
+  }
+}
+@media (orientation: landscape) and (min-height: 601px) {
+  .touch.inGame #play {
+    padding-top: clamp(0px, calc(42dvh - 21vw - 65px), 9dvh);
+  }
+}
+@media (orientation: portrait) and (max-height: 740px) {
+  .touch.inGame {
+    --stick: 96px;
+  }
+  #touchGear button {
+    font-size: 11px;
+    padding: 3px 6px;
+  }
+}
+
+/* Keep drags on the game surface without locking the lobby or menus. */
+html.fighting,
+html.fighting body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html.fighting body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  touch-action: none;
+}
+#play,
+#play * {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+  -webkit-touch-callout: none;
+}
+.fighting #play,
+.fighting .field {
+  touch-action: none;
+}
+#mode {
+  display: flex;
+  gap: 6px;
+  border: 0;
+  padding: 0;
+  margin: 18px 0 8px;
+}
+#mode legend {
+  font-size: 14px;
+  color: #c7c9dc;
+  margin-bottom: 8px;
+}
+#mode button {
+  flex: 1;
+  padding: 10px 4px;
+  font-size: 14px;
+}
+#mode [aria-pressed="true"] {
+  color: #ffdb46;
+  border-color: #ffdb46;
+  background: #302937;
+}
+#mode:disabled button {
+  pointer-events: none;
+}
+#modeHint {
+  font-size: 13px;
+  color: #acb1ca;
+}
+.reward {
+  border: 1px solid #9578f5;
+  background: #181830;
+  padding: 18px;
+  border-radius: 12px;
+  max-width: min(90%, 360px);
+  margin-top: 10px;
+}
+#overlay .reward strong {
+  font-size: 26px;
+  margin-bottom: 6px;
+}
+.reward small {
+  display: block;
+  margin-top: 12px;
+  color: #c9bafe;
+}
+@media (max-width: 650px) {
+  #overlay:has(.reward) {
+    position: fixed;
+    background: #08091bef;
+    z-index: 4;
+  }
+}
+#chatButton {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  padding: 9px 12px;
+}
+#chatButton svg:not(.brand svg) {
+  color: #6dffc1;
+}
+#chatButton.unread::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 9px;
+  height: 9px;
+  background: #6dffc1;
+  border-radius: 50%;
+}
+#chat {
+  width: min(94%, 445px);
+  padding: 18px;
+  border: 1px solid #544679;
+  background: #141629;
+  color: white;
+  border-radius: 15px;
+}
+#chat::backdrop {
+  background: #06071773;
+}
+#chat .row {
+  margin: 0;
+  gap: 10px;
+}
+#chat h2 {
+  margin-right: auto;
+  font-size: 24px;
+}
+#chat button {
+  font-size: 13px;
+  padding: 8px 10px;
+}
+#chat #closeChat {
+  font-size: 20px;
+  padding: 3px 9px;
+}
+#messages {
+  height: min(26dvh, 215px);
+  overflow: auto;
+  margin: 12px 0;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+#messages:empty::before {
+  content: "No messages yet";
+  color: #a3a5c2;
+}
+#messages div,
+#chatToast {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  padding: 5px 0;
+}
+#messages bdi,
+#chatToast bdi {
+  margin-right: 5px;
+}
+#compose {
+  display: flex;
+  gap: 8px;
+}
+#compose input {
+  min-width: 0;
+  padding: 10px;
+}
+#compose button {
+  background: #ffdb46;
+  color: #161527;
+  padding: 0 16px;
+}
+#chat small {
+  display: block;
+  color: #b7bbd5;
+  margin: 10px 0 0;
+  font-size: 12px;
+}
+#chatToast {
+  position: fixed;
+  z-index: 7;
+  top: 68px;
+  right: 3vw;
+  max-width: min(330px, 75vw);
+  background: #101225f0;
+  border: 1px solid #514777;
+  border-radius: 8px;
+  padding: 8px 12px;
+  pointer-events: none;
+}
+@media (max-width: 740px), (max-height: 600px) {
+  #chatButton {
+    padding: 9px;
+  }
+  #chatToast {
+    top: 5px;
+    right: 6px;
+    max-width: 52vw;
+  }
+}
+@media (max-width: 460px) {
+  header #status {
+    font-size: 0;
+  }
+  header {
+    gap: 7px;
+  }
+}
+
+#chat [hidden] {
+  display: none;
+}
+#chatJoin {
+  padding: 6px 0 0;
+}
+#chat #goToSetup {
+  background: #ffdb46;
+  color: #151324;
+  padding: 12px 18px;
+}
+#chatButton {
+  border-color: #35756a;
+  color: #9afad6;
+}
+@media (max-width: 390px) {
+  .brand {
+    font-size: 16px;
+    gap: 2px;
+  }
+  #scores {
+    padding: 9px;
+  }
+}
+@media (max-width: 345px) {
+  .brand svg {
+    display: none;
+  }
+}
+@media (max-width: 740px), (max-height: 600px) {
+  #chatToast {
+    top: 65px;
+    pointer-events: none;
+  }
+}
+.touch.inGame header {
+  z-index: 6;
+}
+.touch.inGame:has(.choices, .matchActions, .reward) header {
+  position: relative;
+}
+.touch #overlay:has(.choices, .matchActions, .reward) {
+  top: 54px;
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .touch.inGame:has(.choices, .matchActions, .reward) header {
+    position: fixed;
+  }
+  .touch #hud {
+    margin-right: 0;
+    width: calc(100% - 192px);
+  }
+}
+
+body:has(#play[hidden]) header {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: #0c0e1df7;
+}
+
+/* Lobby browser */
+#guide {
+  grid-column: 1 / -1;
+}
+#lobbyList {
+  margin-top: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.lobby {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #313349;
+}
+.lobby div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+.lobby strong {
+  color: white;
+  overflow-wrap: anywhere;
+}
+.lobby small {
+  margin-left: 0;
+}
+.lobby button {
+  padding: 8px 18px;
+  flex-shrink: 0;
+}
+.lobby button:not(:disabled) {
+  background: #ffdb46;
+  color: #151324;
+  border: 0;
+}
+#lobbyList .empty,
+#lobbies .hint {
+  font-size: 14px;
+}
+label small {
+  margin-left: 6px;
+}
+
+#maps button small {
+  display: block;
+  margin: 2px 0 0;
+  font-size: 12px;
 }

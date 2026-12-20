@@ -1,5 +1,6 @@
 // Shared by the server and browser so the placement preview matches collision rules.
 const Arsenal = (() => {
+  const laserSeconds = 15;
   const upgrades = [
     ["Armor", "+30 hull health", "Passive"],
     ["Thrusters", "Move 14% faster", "Passive"],
@@ -9,9 +10,13 @@ const Arsenal = (() => {
     ["Split shot", "Fire three blaster bolts", "Blaster"],
     ["Mega shot", "Wider blaster bolts", "Blaster"],
     ["Dash", "Burst forward every 2.5s", "Space"],
-    ["Laser", "Click to aim, click again to pierce walls. 5s recharge.", "2"],
+    [
+      "Laser",
+      `Click to aim, click again to pierce walls. ${laserSeconds}s recharge.`,
+      "2",
+    ],
     ["Blast cannon", "Explode on impact for area damage. 1.5s reload.", "3"],
-    ["Seeker", "Launch a homing missile with a 3s fuse. 7s recharge.", "Q"],
+    ["Seeker", "Homes around walls. 3s fuse, 7s recharge.", "Q"],
     [
       "Barricade",
       "Click next to a wall. Three blocks per round, lasting 10s.",
@@ -57,7 +62,7 @@ const Arsenal = (() => {
       y < block.y + size + r
     );
   }
-  function placement(mx, my, walls, blocks, players) {
+  function placement(mx, my, walls, blocks, players, mines = []) {
     if (!Number.isFinite(mx) || !Number.isFinite(my)) return;
     const candidates = [];
     for (const [x, y, w, h] of walls) {
@@ -92,11 +97,22 @@ const Arsenal = (() => {
         continue;
       if (players.some((p) => p.hp > 0 && covers({ x, y }, p.x, p.y, 16)))
         continue;
+      if (mines.some((m) => covers({ x, y }, m.x, m.y, 12))) continue;
       best = { x, y };
       distance = d;
     }
     return best;
   }
-  return { permanent, upgrades, slots, deal, grant, placement, covers, size };
+  return {
+    laserSeconds,
+    permanent,
+    upgrades,
+    slots,
+    deal,
+    grant,
+    placement,
+    covers,
+    size,
+  };
 })();
 if (typeof module !== "undefined") module.exports = Arsenal;

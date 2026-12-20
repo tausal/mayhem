@@ -1,0 +1,350 @@
+// One lobby and its match. The server keeps any number of these side by side.
+const { upgrades, grant } = require("./arsenal");
+const { zoneRadius, roundTicks, distribute, scatter } = require("./round");
+const { dropLoot, collectLoot } = require("./loot");
+const steer = require("./movement");
+const Combat = require("./combat");
+const { maps, seats, mapForRound } = require("./maps");
+
+const winsNeeded = 3;
+const capacity = 8;
+const botNames = ["Nova", "Orbit", "Bolt", "Jinx", "Flare", "Echo", "Blitz", "Flux"];
+const choose = (a) => a[Math.floor(Math.random() * a.length)];
+
+class Room {
+  players = [];
+  shots = [];
+  phase = "lobby";
+  round = 0;
+  ticks = 0;
+  winner = "";
+  ring = 0;
+  frame = 0;
+  selected = 0;
+  randomUpgrades = false;
+  rotate = false;
+  arenaIndex = 0;
+
+  constructor(id, name, board, nextId) {
+    this.id = id;
+    this.name = name;
+    this.board = board;
+    this.nextId = nextId;
+    this.combat = new Combat(0, board);
+  }
+
+  host() {
+    return this.players.find((p) => !p.bot)?.id;
+  }
+  // A lobby with no humans left is closed by the server.
+  get empty() {
+    return !this.host();
+  }
+  get full() {
+    return this.players.length >= capacity;
+  }
+  get open() {
+    return this.phase === "lobby" && !this.full;
+  }
+  has(id) {
+    return this.players.some((p) => p.id === id);
+  }
+
+  add(id, name, c, bot = false, browserId) {
+    const free = Array.from({ length: capacity }, (_, i) => i).filter(
+      (i) => !this.players.some((p) => p.c === i),
+    );
+    if (!free.length) return false;
+    this.players.push({
+      id,
+      name,
+      c: free.includes(c) ? c : free[0],
+      bot,
+      score: 0,
+      slot: 1,
+      mods: Array(upgrades.length).fill(0),
+      input: {},
+    });
+    this.board.join(this.players.at(-1), browserId);
+    return true;
+  }
+
+  leave(id) {
+    if (!this.has(id)) return;
+    this.board.leave(id);
+    this.players = this.players.filter((p) => p.id !== id);
+    if (this.empty) {
+      for (const bot of this.players) this.board.leave(bot.id);
+      this.players = [];
+    }
+    if (this.players.length < 2) {
+      this.phase = "lobby";
+      this.shots = [];
+      this.round = 0;
+      this.ticks = 0;
+    }
+  }
+
+  bot() {
+    const names = botNames.filter(
+      (n) => !this.players.some((p) => p.bot && p.name === n),
+    );
+    if (names.length) this.add(this.nextId(), choose(names), -1, true);
+  }
+
+  // Messages from a pilot who is in this room. Returns nothing.
+  handle(id, m) {
+    const p = this.players.find((p) => p.id === id);
+    if (!p) return;
+    if (m.type === "input" && [m.x, m.y, m.a].every(Number.isFinite))
+      p.input = { ...m, expires: this.frame + 24 };
+    if (this.phase === "fight" && m.type !== "input")
+      this.combat.action(p, m, this.players, this.shots);
+    if (this.phase === "pick" && m.type === "pick") grant(p, m.pick);
+    if (this.host() !== id) return;
+    if (m.type === "rematch" && this.phase === "end") return this.startMatch();
+    if (m.type === "back" && this.phase === "end") {
+      this.phase = "lobby";
+      this.round = 0;
+      this.players.forEach((p) => (p.score = 0));
+    }
+    if (this.phase !== "lobby") return;
+    if (m.type === "map" && Number.isInteger(m.index) && maps[m.index])
+      this.selected = m.index;
+    if (m.type === "mode" && typeof m.random === "boolean")
+      this.randomUpgrades = m.random;
+    if (m.type === "rotate" && typeof m.enabled === "boolean")
+      this.rotate = m.enabled;
+    if (
+      m.type === "remove" &&
+      this.players.some((p) => p.bot && p.id === m.id)
+    )
+      this.leave(m.id);
+    if (m.type === "bot") this.bot();
+    if (m.type === "start") this.startMatch();
+  }
+
+  startMatch() {
+    if (this.players.length === 1) this.bot();
+    this.board.markPlaying(this.players);
+    this.players.forEach((p) => {
+      p.score = 0;
+      p.mods.fill(0);
+      p.slot = 1;
+    });
+    this.round = 0;
+    this.begin();
+  }
+
+  begin() {
+    this.phase = "ready";
+    this.ticks = 150;
+    this.arenaIndex = mapForRound(this.selected, this.rotate, this.round + 1);
+    this.combat = new Combat(this.arenaIndex, this.board);
+    this.combat.mines = scatter(this.arenaIndex);
+    dropLoot(this.combat, []);
+    dropLoot(this.combat, []);
+    this.round++;
+    this.shots = [];
+    this.ring = 0;
+    this.winner = "";
+    const starts = seats(this.players.length, this.round);
+    this.players.forEach((p, i) => {
+      this.combat.reset(p);
+      const [x, y] = starts[i],
+        max = 100 + 30 * p.mods[0];
+      Object.assign(p, {
+        x,
+        y,
+        max,
+        hp: max,
+        vx: 0,
+        vy: 0,
+        a: Math.atan2(300 - y, 500 - x),
+        options: null,
+        flash: 0,
+      });
+    });
+  }
+
+  move(p) {
+    const { players, shots, combat, ring, ticks } = this;
+    const [, speed, damage, rapid, bounce, multi, size, canDash] = p.mods;
+    if (p.input.expires < this.frame) p.input = {};
+    let { x = 0, y = 0, a = p.a, fire, dash } = p.input;
+    if (p.bot) {
+      const dist = (q) => Math.hypot(q.x - p.x, q.y - p.y);
+      const q = players
+        .filter((q) => q !== p && q.hp > 0)
+        .sort((a, b) => dist(a) - dist(b))[0];
+      if (!q) return;
+      a = Math.atan2(q.y - p.y, q.x - p.x);
+      let d = a + Math.sin(ticks / 52 + p.id) * (dist(q) > 275 ? 1 : 2.4);
+      if (ring && Math.hypot(p.x - 500, p.y - 300) > ring - 40)
+        d = Math.atan2(300 - p.y, 500 - p.x);
+      x = Math.cos(d);
+      y = Math.sin(d);
+      fire = Math.random() < 0.08;
+      a += Math.random() * 0.36 - 0.18;
+      dash = Math.random() < 0.003;
+    }
+    p.a = a;
+    if (p.dash > 0) p.dash--;
+    if (p.flash > 0) p.flash--;
+    if (canDash && dash && !p.dash) {
+      p.dash = 150;
+      p.burst = 8;
+    }
+    if (p.burst && !x && !y) {
+      x = Math.cos(a);
+      y = Math.sin(a);
+    }
+    steer(p, x, y, (3.6 + 0.52 * speed) * (p.bot ? 0.82 : 1), (u, v, r) =>
+      combat.solid(u, v, r),
+    );
+    if (ring && Math.hypot(p.x - 500, p.y - 300) > ring)
+      p.hp -= p.mods[16] ? 0.325 : 0.65;
+    if (p.hp > 0 && p.mods[12] && ticks % 600 === 0)
+      p.hp = Math.min(p.max, p.hp + 15);
+    if (p.cd > 0) p.cd--;
+    for (const key of ["laser", "blast", "missile"]) if (p[key] > 0) p[key]--;
+    if (p.hp <= 0) return;
+    if (p.bot) {
+      if (p.mods[10] && !p.missile && fire)
+        combat.action(p, { type: "missile", a }, players, shots);
+      p.slot = p.mods[8] && !p.laser ? 2 : p.mods[9] && !p.blast ? 3 : 1;
+      if (p.slot !== 1 && fire)
+        combat.action(p, { type: "click", a }, players, shots);
+      if (p.mods[11] && p.stock && Math.random() < 0.01) {
+        const [x, y, w, h] = choose(maps[this.arenaIndex].walls);
+        const slot = p.slot;
+        p.slot = 4;
+        combat.action(
+          p,
+          { type: "click", a, x: x + w / 2, y: y + h + 24 },
+          players,
+          shots,
+        );
+        p.slot = slot;
+      }
+    }
+    if (p.slot === 1 && fire && p.cd <= 0) {
+      p.cd = Math.ceil(17 / (1 + rapid * 0.3));
+      for (let i = -multi; i <= multi; i++) {
+        const angle = a + i * 0.19;
+        const velocity = p.mods[13] ? 12.15 : 9;
+        shots.push({
+          x: p.x,
+          y: p.y,
+          vx: velocity * Math.cos(angle),
+          vy: velocity * Math.sin(angle),
+          id: p.id,
+          c: p.c,
+          r: 5 + size * 2,
+          b: bounce,
+          life: 150,
+          d: 22 + 7 * damage,
+        });
+      }
+    }
+  }
+
+  tick() {
+    this.frame++;
+    if (this.phase === "lobby" || this.phase === "end") return;
+    this.ticks--;
+    if (this.phase === "result") this.combat.step();
+    if (this.phase === "ready") {
+      if (!this.ticks) {
+        this.phase = "fight";
+        this.ticks = roundTicks;
+      }
+      return;
+    }
+    if (this.phase === "result") {
+      if (!this.ticks) {
+        if (this.players.some((p) => p.score >= winsNeeded)) {
+          this.phase = "end";
+          return;
+        }
+        distribute(this.players, this.randomUpgrades);
+        this.phase = this.randomUpgrades ? "reveal" : "pick";
+        this.ticks = this.randomUpgrades ? 180 : 720;
+      }
+      return;
+    }
+    if (this.phase === "reveal") {
+      if (!this.ticks) this.begin();
+      return;
+    }
+    if (this.phase === "pick") {
+      if (!this.ticks)
+        for (const p of this.players) if (p.options) grant(p, p.options[0]);
+      if (this.players.every((p) => !p.options)) this.begin();
+      return;
+    }
+    const { combat, players } = this;
+    combat.step();
+    this.ring = zoneRadius(this.ticks);
+    combat.tickMines(players);
+    for (const p of players) if (p.hp > 0) this.move(p);
+    for (const p of players) if (p.pickup && !--p.pickup.life) p.pickup = null;
+    if (this.ticks === 2700 || this.ticks === 1800) dropLoot(combat, players);
+    collectLoot(combat, players);
+    this.shots = this.shots.filter((s) => combat.advance(s, players));
+    const alive = players.filter((p) => p.hp > 0).sort((a, b) => b.hp - a.hp);
+    if (alive.length <= 1 || this.ticks <= 0) {
+      this.phase = "result";
+      this.ticks = 135;
+      // Compare health as the HUD shows it so hidden decimals never break a tie.
+      const shown = (p) => p && Math.ceil(p.hp);
+      if (alive.length && shown(alive[0]) !== shown(alive[1])) {
+        alive[0].score++;
+        this.board.roundWon(alive[0].id, alive[0].score === winsNeeded);
+        this.winner = alive[0].name;
+      }
+    }
+  }
+
+  snapshot() {
+    return {
+      room: this.id,
+      roomName: this.name,
+      players: this.players,
+      phase: this.phase,
+      shots: this.shots,
+      randomUpgrades: this.randomUpgrades,
+      mines: this.combat.mines,
+      loot: this.combat.loot,
+      blocks: this.combat.blocks,
+      effects: this.combat.effects,
+      round: this.round,
+      ticks: this.ticks,
+      winner: this.winner,
+      host: this.host(),
+      ring: this.ring,
+      selected: this.selected,
+      rotate: this.rotate,
+      arenaIndex: this.arenaIndex,
+    };
+  }
+
+  // What the lobby browser shows to pilots who have not joined a room.
+  summary() {
+    const host = this.players.find((p) => p.id === this.host());
+    return {
+      id: this.id,
+      name: this.name,
+      host: host?.name ?? "",
+      c: host?.c ?? 0,
+      players: this.players.length,
+      capacity,
+      phase: this.phase,
+      round: this.round,
+      map: maps[this.selected].name,
+      open: this.open,
+    };
+  }
+}
+
+module.exports = { Room, capacity, winsNeeded };

@@ -1,0 +1,16 @@
+# node_modules is committed on purpose so the ZIP download runs without npm.
+
+# Packages accidentally extracted outside node_modules
+/ws/
+/@fontsource/
+/.package-lock.json
+
+# Exported patch series
+*.patch
+
+# Logs and editor/OS files
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

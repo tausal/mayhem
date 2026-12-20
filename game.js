@@ -1,5 +1,12 @@
 const $ = (id) => document.getElementById(id);
 const { upgrades, placement, size } = Arsenal;
+let stickX = 0,
+  stickY = 0,
+  stickAngle = null,
+  touchMode = false;
+let previousFrame,
+  receivedAt = 0,
+  lastPaint = 0;
 let dashUntil = 0,
   fireUntil = 0,
   sparks = [];
@@ -57,18 +64,26 @@ $("sound").onclick = () => {
 function send(type, data = {}) {
   if (socket?.readyState === 1) socket.send(JSON.stringify({ type, ...data }));
 }
+// The server resets flash on every weapon or mine hit, but not for zone damage,
+// so a rising flash marks a real hit without firing every frame in the red zone.
+const struck = (now, before) => now.flash > (before.flash || 0);
+const knockedOut = (now, before) => now.hp <= 0 && before.hp > 0;
 function connect() {
   socket = new WebSocket(location.origin.replace(/^http/, "ws") + "/socket");
   socket.onclose = () => {
     $("status").className = "";
     $("status").textContent = "Reconnecting";
+    lobbyList = [];
+    exitRoom();
     $("join").disabled = true;
-    state = me = null;
-    lastRoom = lastOverlay = "";
     setTimeout(connect, 1300);
   };
   socket.onmessage = (e) => {
     const s = JSON.parse(e.data);
+    if (s.chat) {
+      receiveChat(s.chat);
+      return;
+    }
     if (s.standings) {
       standings = s.standings;
       renderScores($("boardBody"));
@@ -82,12 +97,24 @@ function connect() {
       buildMaps();
       $("status").className = "on";
       $("status").textContent = "Connected";
+      home();
+      return;
+    }
+    if (s.lobbies) {
+      lobbyList = s.lobbies;
+      if (!state) renderLobbies();
+      return;
+    }
+    // The server confirms we left a lobby; go back to the lobby browser.
+    if (!s.players) {
+      if (s.room === null) exitRoom();
       return;
     }
     const p = s.players.find((p) => p.id === id);
     if (s.phase === "fight" && state?.phase === "fight")
       for (const q of s.players) {
-        if (q.hp < state.players.find((t) => t.id === q.id)?.hp)
+        const old = state.players.find((t) => t.id === q.id);
+        if (old && (struck(q, old) || knockedOut(q, old)))
           for (let i = 0; i < (q.hp <= 0 ? 36 : 10); i++)
             sparks.push({
               x: q.x,
@@ -99,28 +126,122 @@ function connect() {
             });
       }
     if (s.phase !== state?.phase) {
-      if (s.phase === "ready" || s.phase === "pick") $("board").close();
+      if (["pick", "reveal", "ready", "end"].includes(s.phase))
+        $("chat").close();
+      if (["ready", "pick", "reveal"].includes(s.phase)) $("board").close();
       sparks = [];
       tone(s.phase === "fight" ? 980 : 540, 0.25);
       fire = false;
     }
+    if (
+      s.phase === "fight" &&
+      s.mines.some(
+        (m) =>
+          m.fuse &&
+          state?.mines.some(
+            (old) => old.x === m.x && old.y === m.y && !old.fuse,
+          ),
+      )
+    )
+      tone(720, 0.18);
     if (p?.laser > me?.laser) tone(1300, 0.4);
     if (p?.blast > me?.blast || p?.missile > me?.missile) tone(150, 0.35);
     if (p?.cd > me?.cd) tone(350);
-    if (p?.hp < me?.hp) tone(110, 0.2);
+    if (p && me && (struck(p, me) || knockedOut(p, me))) tone(110, 0.2);
+    previousFrame =
+      s.phase === "fight" && state?.phase === "fight" ? state : null;
+    receivedAt = performance.now();
+    if (me && !p) resetChat();
+    if (Boolean(me) !== Boolean(p) && $("chat").open) $("chat").close();
+    if (p?.pickup && (!me?.pickup || p.pickup.life > me.pickup.life))
+      tone(950, 0.3);
     state = s;
     me = p;
     const playing = !!me && s.phase !== "lobby";
+    const locked = playing && ["ready", "fight"].includes(s.phase);
+    if (locked && !document.documentElement.classList.contains("fighting"))
+      scrollTo(0, 0);
+    document.documentElement.classList.toggle("fighting", locked);
     $("home").hidden = playing;
     $("play").hidden = !playing;
+    if (touchMode) updateTouch(playing);
     if (!playing) lobby();
     else draw();
   };
 }
-let standings = [];
+let standings = [],
+  lobbyList = [];
+// Leave the current room view, whether we left, it closed or we disconnected.
+function exitRoom() {
+  clearControls();
+  resetChat();
+  document.documentElement.classList.remove("fighting");
+  state = me = previousFrame = null;
+  lastRoom = lastOverlay = "";
+  if (touchMode) updateTouch(false);
+  home();
+}
+// The home screen before joining: player setup plus the lobby browser.
+function home() {
+  if (!maps) return;
+  $("home").hidden = false;
+  $("play").hidden = true;
+  $("room").hidden = $("mapPanel").hidden = true;
+  $("setup").hidden = $("lobbies").hidden = $("guide").hidden = false;
+  $("heading").textContent = "Player setup";
+  $("count").textContent = "";
+  $("join").disabled = socket?.readyState !== 1;
+  swatches();
+  renderLobbies();
+}
+function renderLobbies() {
+  const list = $("lobbyList");
+  $("lobbyCount").textContent = lobbyList.length
+    ? lobbyList.length + (lobbyList.length === 1 ? " lobby" : " lobbies")
+    : "";
+  if (!lobbyList.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent =
+      "No lobbies yet. Create one and your friends will see it here.";
+    list.replaceChildren(empty);
+    return;
+  }
+  list.replaceChildren(
+    ...lobbyList.map((l) => {
+      const row = document.createElement("div");
+      row.className = "lobby";
+      const icon = document.createElement("canvas");
+      icon.width = 52;
+      icon.height = 30;
+      ship(icon.getContext("2d"), 30, 15, 0, l.c, 2);
+      const info = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = l.name;
+      const detail = document.createElement("small");
+      detail.textContent = [
+        "Host " + l.host,
+        l.players + " / " + l.capacity,
+        l.phase === "lobby" ? l.map : "In match · Round " + l.round,
+      ].join(" · ");
+      info.append(title, detail);
+      const join = document.createElement("button");
+      join.type = "button";
+      join.textContent =
+        l.phase !== "lobby" ? "Playing" : l.open ? "Join" : "Full";
+      join.disabled = !l.open;
+      join.onclick = () => {
+        if (!$("setup").reportValidity()) return;
+        send("join", { room: l.id, ...pilot() });
+      };
+      row.append(icon, info, join);
+      return row;
+    }),
+  );
+}
 function renderScores(container) {
   if (!standings.length) {
-    container.textContent = "Join the lobby to start a session.";
+    container.textContent = "Join a lobby to start a session.";
     return;
   }
   const table = document.createElement("table");
@@ -155,14 +276,13 @@ function renderScores(container) {
   container.replaceChildren(table);
 }
 $("scores").onclick = () => {
-  keys = {};
-  fire = false;
+  clearControls();
   $("board").showModal();
 };
 $("dismiss").onclick = () => $("board").close();
 connect();
 function swatches() {
-  const used = state.players.map((p) => p.c);
+  const used = (state?.players ?? []).map((p) => p.c);
   if (used.includes(color))
     color = palette.findIndex((_, i) => !used.includes(i));
   $("colors").replaceChildren(
@@ -210,28 +330,34 @@ function buildMaps() {
       }
       ctx.fillStyle = map.colors[4];
       for (const wall of map.walls) ctx.fillRect(...wall);
-      button.append(canvas, map.name);
+      const best = document.createElement("small");
+      best.textContent = map.best;
+      button.append(canvas, map.name, best);
       button.onclick = () => send("map", { index });
       return button;
     }),
   );
 }
+$("classic").onclick = () => send("mode", { random: false });
+$("random").onclick = () => send("mode", { random: true });
 $("rotate").onchange = (e) => send("rotate", { enabled: e.target.checked });
 function lobby() {
-  const { players, phase, host } = state;
+  if (!me) return home();
+  const { players, host } = state;
   const signature = JSON.stringify([
+    state.roomName,
     players.map((p) => p.id),
-    phase,
+    state.phase,
     id,
     state.selected,
     state.rotate,
+    state.randomUpgrades,
   ]);
   if (signature === lastRoom) return;
   lastRoom = signature;
   lastOverlay = "";
-  $("room").hidden = !me;
-  $("mapPanel").hidden = !me;
-  $("guide").hidden = !!me;
+  $("room").hidden = $("mapPanel").hidden = false;
+  $("setup").hidden = $("lobbies").hidden = $("guide").hidden = true;
   $("mapRole").textContent =
     host === id
       ? state.rotate
@@ -242,22 +368,19 @@ function lobby() {
     button.disabled = host !== id;
     button.setAttribute("aria-pressed", i === state.selected);
   });
+  $("mode").disabled = host !== id;
+  $("classic").setAttribute("aria-pressed", !state.randomUpgrades);
+  $("random").setAttribute("aria-pressed", state.randomUpgrades);
+  $("modeHint").textContent = state.randomUpgrades
+    ? "Everyone gets a random upgrade between rounds."
+    : "Each player chooses from five upgrades.";
   $("rotate").disabled = host !== id;
   $("rotate").checked = state.rotate;
-  $("tip").textContent = maps[state.selected].tip;
-  $("setup").hidden = !!me;
-  $("heading").textContent = me ? "Match lobby" : "Player setup";
-  $("count").textContent = players.length
-    ? players.length + " / 8 players"
-    : "";
-  $("join").disabled = phase !== "lobby" || players.length === 8;
-  $("join").innerHTML =
-    phase !== "lobby"
-      ? "Match in progress"
-      : players.length === 8
-        ? "Lobby full"
-        : "Join lobby <b>→</b>";
-  swatches();
+  const chosen = maps[state.selected];
+  $("tip").textContent =
+    chosen.tip + " Best for " + chosen.best + " pilots.";
+  $("heading").textContent = state.roomName;
+  $("count").textContent = players.length + " / 8 players";
   $("roster").replaceChildren(
     ...players.map((p) => {
       const el = document.createElement("div");
@@ -287,14 +410,40 @@ function lobby() {
   $("wait").hidden = host === id;
   $("wait").textContent = "Waiting for the host to start…";
 }
+// getRandomValues also works over plain HTTP on a LAN.
+function pilotBrowserId() {
+  const key = "mayhem.browserId";
+  try {
+    let token = localStorage.getItem(key);
+    if (!token) {
+      token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
+        n.toString(16).padStart(2, "0"),
+      ).join("");
+      localStorage.setItem(key, token);
+    }
+    return token;
+  } catch {
+    return undefined;
+  }
+}
+function pilot() {
+  return { name: $("name").value, c: color, browserId: pilotBrowserId() };
+}
+// Submitting the setup form creates a new lobby with this pilot as host.
 $("setup").onsubmit = (e) => {
   e.preventDefault();
-  send("join", { name: $("name").value, c: color });
+  send("create", { title: $("lobbyName").value, ...pilot() });
 };
 for (const type of ["bot", "start", "leave"])
   $(type).onclick = () => send(type);
 onkeydown = (e) => {
-  if ($("board").open || !me || state.phase === "lobby") return;
+  if ($("chat").open || $("board").open || !me) return;
+  if (e.key === "Enter" && !e.repeat && !e.target.closest("button,input")) {
+    e.preventDefault();
+    openChat();
+    return;
+  }
+  if (state.phase === "lobby") return;
   if (e.code === "Space") e.preventDefault();
   if (!e.repeat && state.phase === "fight") {
     if (/^Digit[1-4]$/.test(e.code)) {
@@ -306,31 +455,53 @@ onkeydown = (e) => {
     if (e.code === "Escape") send("cancel");
   }
   keys[e.code] = true;
+  if (!e.repeat && /^Key[WASD]$/.test(e.code)) input(false);
   if (!e.repeat && e.code === "Space") input(true);
 };
-onkeyup = (e) => (keys[e.code] = false);
-onblur = () => {
+onkeyup = (e) => {
+  keys[e.code] = false;
+  if (/^Key[WASD]$/.test(e.code)) input(false);
+};
+function clearControls() {
+  if (touchMode) resetPads();
+  aimPointer = null;
+  stickAngle = null;
+  fireUntil = dashUntil = 0;
   keys = {};
   fire = false;
-};
+  input(false);
+}
+onblur = clearControls;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearControls();
+});
 function aim(e) {
+  stickAngle = null;
   const r = arena.getBoundingClientRect();
   mouse = {
     x: ((e.clientX - r.left) * 1000) / r.width,
     y: ((e.clientY - r.top) * 600) / r.height,
   };
 }
-arena.onpointermove = aim;
+let aimPointer = null;
+arena.onpointermove = (e) => {
+  if (e.pointerType === "mouse" || aimPointer === e.pointerId) aim(e);
+};
 function aimAngle() {
-  return Math.atan2(mouse.y - me.y, mouse.x - me.x);
+  return stickAngle ?? Math.atan2(mouse.y - me.y, mouse.x - me.x);
 }
+$("play").ondragstart = $("play").onselectstart = (e) => e.preventDefault();
 arena.oncontextmenu = (e) => e.preventDefault();
 arena.onpointerdown = (e) => {
+  e.preventDefault();
   if (e.button === 2) {
     send("cancel");
     return;
   }
   if (e.button !== 0 || !me || state.phase !== "fight") return;
+  if (aimPointer !== null) return;
+  aimPointer = e.pointerId;
+  arena.setPointerCapture(e.pointerId);
   aim(e);
   send("click", { a: aimAngle(), ...mouse });
   if (me.slot !== 1) return;
@@ -338,14 +509,23 @@ arena.onpointerdown = (e) => {
   fireUntil = performance.now() + 55;
   input(false);
 };
-onpointerup = () => (fire = false);
+arena.onlostpointercapture =
+  arena.onpointercancel =
+  arena.onpointerup =
+    (e) => {
+      if (e.pointerId === aimPointer) {
+        aimPointer = null;
+        fire = false;
+        input(false);
+      }
+    };
 function input(dash) {
   if (!me || !["fight", "ready"].includes(state.phase)) return;
   if (dash) dashUntil = performance.now() + 65;
   const down = (k) => (keys["Key" + k] ? 1 : 0);
   send("input", {
-    x: down("D") - down("A"),
-    y: down("S") - down("W"),
+    x: stickX + down("D") - down("A"),
+    y: stickY + down("S") - down("W"),
     a: aimAngle(),
     fire: fire || performance.now() < fireUntil,
     dash: performance.now() < dashUntil,
@@ -357,10 +537,9 @@ function box(x, y, w, h, c) {
   g.fillRect(x, y, w, h);
 }
 function draw() {
-  const { players, round, ticks, phase, shots, ring, winner, host } = state;
-  const { name, walls, colors } = maps[state.arenaIndex];
-  const [floor, grid, edge, fill, accent] = colors;
-  arena.style.borderColor = edge;
+  const { players, round, ticks, phase, winner, host } = state;
+  const { name, colors } = maps[state.arenaIndex];
+  arena.style.borderColor = colors[2];
   const seconds = Math.ceil(ticks / 60);
   $("hud").replaceChildren(
     name + " · Round " + round,
@@ -370,7 +549,7 @@ function draw() {
       t.textContent = p.name + " • " + p.score;
       return t;
     }),
-    phase === "fight" ? seconds + "s" : "",
+    phase === "fight" ? (state.ring ? "Red zone · " : "") + seconds + "s" : "",
   );
   const reload = (t) => (t ? " · " + (t / 60).toFixed(1) + "s" : "");
   const gear = [
@@ -391,26 +570,165 @@ function draw() {
     "Click to fire",
     "Click beside a permanent wall",
   ];
-  $("stats").replaceChildren(
-    ...[
-      me.hp > 0 ? "Hull " + Math.ceil(me.hp) + " / " + me.max : "Spectating",
-      ...gear,
-      me.mods[10] ? "Q Seeker" + reload(me.missile) : "",
-      me.mods[7] ? "Space Dash" + reload(me.dash) : "",
-      hints[me.slot] ||
-        me.mods
-          .map((v, i) => (v && (i < 7 || i >= 12) ? upgrades[i][0] : ""))
-          .filter(Boolean)
-          .join(" · "),
-    ]
-      .filter(Boolean)
-      .map((text) => {
-        const el = document.createElement("span");
-        if (text === gear[me.slot]) el.className = "equipped";
-        el.textContent = text;
-        return el;
-      }),
+  if (!touchMode)
+    $("stats").replaceChildren(
+      ...[
+        me.hp > 0 ? "Hull " + Math.ceil(me.hp) + " / " + me.max : "Spectating",
+        ...gear,
+        me.mods[10] ? "Q Seeker" + reload(me.missile) : "",
+        me.mods[7] ? "Space Dash" + reload(me.dash) : "",
+        hints[me.slot] ||
+          me.mods
+            .map((v, i) => (v && (i < 7 || i >= 12) ? upgrades[i][0] : ""))
+            .filter(Boolean)
+            .join(" · "),
+      ]
+        .filter(Boolean)
+        .map((text) => {
+          const el = document.createElement("span");
+          if (text === gear[me.slot]) el.className = "equipped";
+          el.textContent = text;
+          return el;
+        }),
+    );
+  if (phase !== "fight") paint(performance.now());
+  const sig = [
+    phase,
+    phase === "pick" ? 0 : seconds,
+    !!me.options,
+    host,
+    round,
+  ].join("/");
+  if (sig === lastOverlay) {
+    if (phase === "pick")
+      $("overlay").firstChild.textContent =
+        (me.options ? "Pick an upgrade" : "Waiting for players") +
+        " · " +
+        seconds;
+    return;
+  }
+  lastOverlay = sig;
+  const o = $("overlay");
+  o.replaceChildren();
+  if (phase === "fight") return;
+  const h = document.createElement("h3");
+  if (phase === "reveal") {
+    const [title, description, key] = upgrades[me.reward];
+    h.textContent = "Random upgrade";
+    const card = document.createElement("div");
+    card.className = "reward";
+    const label = document.createElement("strong");
+    label.textContent = title;
+    const hint = document.createElement("small");
+    hint.textContent =
+      (touchMode && me.reward >= 7 && me.reward < 12 ? "Touch" : key) +
+      " · Next round in " +
+      seconds +
+      "s";
+    card.append(
+      label,
+      touchMode ? description.replace(/click/gi, "tap") : description,
+      hint,
+    );
+    o.append(h, card);
+    return;
+  }
+  h.textContent =
+    phase === "ready"
+      ? name + " · " + seconds
+      : phase === "pick"
+        ? (me.options ? "Pick an upgrade" : "Waiting for players") +
+          " · " +
+          seconds
+        : !winner
+          ? "Draw"
+          : winner +
+            (phase === "end" ? " wins the match!" : " wins the round!");
+  o.append(h);
+  if (phase === "pick" && me.options) {
+    const list = document.createElement("div");
+    list.className = "choices";
+    for (const i of me.options) {
+      const b = document.createElement("button");
+      b.innerHTML =
+        "<small>" +
+        (touchMode && i >= 7 && i < 12 ? "Touch" : upgrades[i][2]) +
+        "</small><strong>" +
+        upgrades[i][0] +
+        "</strong>" +
+        (touchMode ? upgrades[i][1].replace(/click/gi, "tap") : upgrades[i][1]);
+      b.onclick = () => send("pick", { pick: i });
+      list.append(b);
+    }
+    o.append(list);
+  }
+  if (phase === "end") {
+    const heading = document.createElement("h2");
+    heading.textContent = "Session leaderboard";
+    const results = document.createElement("div");
+    results.id = "results";
+    renderScores(results);
+    o.append(heading, results);
+    const b = document.createElement("button");
+    const actions = document.createElement("div");
+    actions.className = "matchActions";
+    if (host === id) {
+      const replay = document.createElement("button");
+      replay.id = "rematch";
+      replay.className = "yellow";
+      replay.textContent = "Rematch";
+      replay.onclick = () => send("rematch");
+      actions.append(replay);
+    } else {
+      const hint = document.createElement("span");
+      hint.textContent = "Waiting for the host to rematch";
+      actions.append(hint);
+    }
+    b.textContent = host === id ? "Back to lobby" : "Leave match";
+    b.onclick = () => send(host === id ? "back" : "leave");
+    actions.append(b);
+    o.append(actions);
+  }
+}
+
+// Smooth the 30 Hz network snapshots at the display's refresh rate.
+function blend(item, old, t) {
+  if (!old) return item;
+  const view = {
+    ...item,
+    x: old.x + (item.x - old.x) * t,
+    y: old.y + (item.y - old.y) * t,
+  };
+  if (item.a !== undefined) {
+    const delta = item.a - old.a;
+    view.a =
+      item.id === id
+        ? aimAngle()
+        : old.a + Math.atan2(Math.sin(delta), Math.cos(delta)) * t;
+  }
+  return view;
+}
+function animate(now) {
+  requestAnimationFrame(animate);
+  if (me && state.phase === "fight") paint(now);
+}
+requestAnimationFrame(animate);
+function paint(now) {
+  const dt = Math.max(0, Math.min(2, (now - lastPaint) * 0.03));
+  lastPaint = now;
+  const t = Math.max(0, Math.min(1, (now - receivedAt) * 0.03));
+  const { ring } = state;
+  const { walls, colors } = maps[state.arenaIndex];
+  const [floor, grid, edge, fill, accent] = colors;
+  const players = state.players.map((p) =>
+    blend(
+      p,
+      previousFrame?.players.find((q) => q.id === p.id),
+      t,
+    ),
   );
+  const oldShots = new Map(previousFrame?.shots.map((s) => [s.uid, s]));
+  const shots = state.shots.map((s) => blend(s, oldShots.get(s.uid), t));
   box(0, 0, 1000, 600, floor);
   for (let i = 0; i < 1000; i += 40) {
     box(i, 0, 1, 600, grid);
@@ -429,11 +747,13 @@ function draw() {
     box(x + 2, y + 3, w - 4, h - 6, fill);
     box(x, y, w, 3, accent);
   }
-  drawAbilities(walls);
+  drawMines();
+  drawLoot(now);
+  drawAbilities(walls, players);
   for (const p of sparks) {
-    p.x += p.vx;
-    p.y += p.vy;
-    p.life--;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.life -= dt;
     box(p.x, p.y, Math.ceil(p.life / 3), Math.ceil(p.life / 3), p.c);
   }
   sparks = sparks.filter((p) => p.life > 0);
@@ -485,72 +805,17 @@ function draw() {
       g.font = "14px Space";
       g.fillStyle = "white";
       g.fillText(p.id === id ? "YOU" : p.name, x, y - 4, 100);
+      if (p.pickup) {
+        const label = "+ " + upgrades[p.pickup.mod][0],
+          cx = Math.max(68, Math.min(932, p.x)),
+          cy = p.y > 90 ? p.y - 64 : p.y + 60;
+        box(cx - 63, cy - 15, 126, 21, "#081e24");
+        g.fillStyle = "#65ffc4";
+        g.fillText(label, cx, cy, 120);
+      }
     }
-  const sig = [
-    phase,
-    phase === "pick" ? 0 : seconds,
-    !!me.options,
-    host,
-    round,
-  ].join("/");
-  if (sig === lastOverlay) {
-    if (phase === "pick")
-      $("overlay").firstChild.textContent =
-        (me.options ? "Pick an upgrade" : "Waiting for players") +
-        " · " +
-        seconds;
-    return;
-  }
-  lastOverlay = sig;
-  const o = $("overlay");
-  o.replaceChildren();
-  if (phase === "fight") return;
-  const h = document.createElement("h3");
-  h.textContent =
-    phase === "ready"
-      ? name + " · " + seconds
-      : phase === "pick"
-        ? (me.options ? "Pick an upgrade" : "Waiting for players") +
-          " · " +
-          seconds
-        : !winner
-          ? "Draw"
-          : winner +
-            (phase === "end" ? " wins the match!" : " wins the round!");
-  o.append(h);
-  if (phase === "pick" && me.options) {
-    const list = document.createElement("div");
-    list.className = "choices";
-    for (const i of me.options) {
-      const b = document.createElement("button");
-      b.innerHTML =
-        "<small>" +
-        upgrades[i][2] +
-        "</small><strong>" +
-        upgrades[i][0] +
-        "</strong>" +
-        upgrades[i][1];
-      b.onclick = () => send("pick", { pick: i });
-      list.append(b);
-    }
-    o.append(list);
-  }
-  if (phase === "end") {
-    const heading = document.createElement("h2");
-    heading.textContent = "Session leaderboard";
-    const results = document.createElement("div");
-    results.id = "results";
-    renderScores(results);
-    o.append(heading, results);
-    const b = document.createElement("button");
-    b.className = "yellow";
-    b.textContent = host === id ? "Back to lobby" : "Leave match";
-    b.onclick = () => send(host === id ? "back" : "leave");
-    o.append(b);
-  }
 }
-
-function drawAbilities(walls) {
+function drawAbilities(walls, players) {
   const beam = (x, y, a, color, width) => {
     g.strokeStyle = color;
     g.lineWidth = width;
@@ -569,7 +834,10 @@ function drawAbilities(walls) {
     box(b.x, b.y + size - 4, (size * b.life) / 600, 4, "white");
   }
   if (me.slot === 4 && me.stock && me.hp > 0 && state.phase === "fight") {
-    const b = placement(mouse.x, mouse.y, walls, state.blocks, state.players);
+    const b = placement(mouse.x, mouse.y, walls, state.blocks, state.players, [
+      ...state.mines,
+      ...state.loot,
+    ]);
     if (b) {
       box(b.x, b.y, size, size, "#52ffbc66");
       g.strokeStyle = "#52ffbc";
@@ -581,7 +849,7 @@ function drawAbilities(walls) {
     }
   }
   g.setLineDash([9, 6]);
-  for (const p of state.players)
+  for (const p of players)
     if (p.aiming && p.hp > 0) {
       beam(p.x, p.y, p.id === id ? aimAngle() : p.a, palette[p.c], 2);
     }
@@ -604,3 +872,141 @@ function drawAbilities(walls) {
   }
   g.restore();
 }
+
+function drawMines() {
+  g.save();
+  for (const { x, y, fuse } of state.mines) {
+    const color = fuse ? "#ff405e" : "#ffb544";
+    if (fuse) {
+      g.beginPath();
+      g.arc(x, y, 120, 0, 2 * Math.PI);
+      g.fillStyle = "#ff294b33";
+      g.fill();
+      g.strokeStyle = color;
+      g.lineWidth = 2;
+      g.stroke();
+      g.beginPath();
+      g.arc(x, y, (120 * fuse) / 30, 0, 2 * Math.PI);
+      g.stroke();
+    }
+    g.save();
+    g.translate(x, y);
+    for (let i = 0; i < 4; i++) {
+      box(-3, -15, 6, 30, "#110f25");
+      box(-2, -14, 4, 28, color);
+      g.rotate(Math.PI / 4);
+    }
+    g.beginPath();
+    g.arc(0, 0, 10, 0, Math.PI * 2);
+    g.fillStyle = "#231527";
+    g.fill();
+    g.strokeStyle = color;
+    g.lineWidth = 2;
+    g.stroke();
+    g.shadowBlur = 10;
+    g.shadowColor = color;
+    box(-4, -4, 8, 8, fuse && fuse % 8 < 4 ? "white" : color);
+    g.restore();
+  }
+  g.restore();
+}
+
+function drawLoot(now) {
+  g.save();
+  g.textAlign = "center";
+  g.font = "13px Space";
+  for (const item of state.loot) {
+    const { x, y, mod } = item;
+    const owned = me.mods[mod];
+    const color = owned ? "#94a7b0" : "#6dffc1";
+    const lift = 2 * Math.sin(now / 300 + x);
+    g.shadowColor = color;
+    g.shadowBlur = owned ? 0 : 12;
+    box(x - 13, y - 10 + lift, 26, 22, color);
+    g.shadowBlur = 0;
+    box(x - 11, y - 8 + lift, 22, 18, "#124047");
+    box(x - 13, y - 4 + lift, 26, 2, color);
+    box(x - 4, y - 6 + lift, 8, 7, color);
+    box(x - 2, y - 4 + lift, 4, 3, "#14363f");
+    box(x - 4, y - 18 + lift, 8, 2, color);
+    box(x - 1, y - 21 + lift, 2, 8, color);
+    const label = upgrades[mod][0] + (owned ? " ✓" : "");
+    const w = g.measureText(label).width + 10;
+    box(x - w / 2, y + 15, w, 18, "#071121ed");
+    g.fillStyle = color;
+    g.fillText(label, x, y + 28);
+  }
+  g.restore();
+}
+
+let toastTimeout,
+  lastChat = -Infinity;
+function resetChat() {
+  $("chat").close();
+  clearTimeout(toastTimeout);
+  $("message").value = "";
+  $("messages").replaceChildren();
+  $("chatToast").hidden = true;
+  $("chatButton").classList.remove("unread");
+}
+function openChat() {
+  $("chatJoin").hidden = !!me;
+  for (const el of $("chat").querySelectorAll(
+    "#quiet,#messages,#compose,small",
+  ))
+    el.hidden = !me;
+  if (!me) {
+    $("chat").showModal();
+    $("goToSetup").focus();
+    return;
+  }
+  clearControls();
+  $("chatButton").classList.remove("unread");
+  $("chatToast").hidden = true;
+  $("chat").showModal();
+  $("messages").scrollTop = $("messages").scrollHeight;
+  $("message").focus();
+}
+function receiveChat(msg) {
+  const row = document.createElement("div");
+  const author = document.createElement("bdi");
+  author.style.color = palette[msg.c];
+  author.textContent = msg.name + (msg.id === id ? " (you)" : "");
+  row.append(author, "  ", msg.text);
+  const list = $("messages");
+  list.append(row);
+  if (list.childElementCount > 60) list.firstChild.remove();
+  list.scrollTop = list.scrollHeight;
+  if ($("chat").open || $("quiet").getAttribute("aria-pressed") === "true")
+    return;
+  if (msg.id !== id) $("chatButton").classList.add("unread");
+  const toast = $("chatToast");
+  toast.replaceChildren(row.cloneNode(true));
+  toast.hidden = false;
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => (toast.hidden = true), 3600);
+}
+$("chatButton").onclick = openChat;
+$("closeChat").onclick = () => $("chat").close();
+$("chat").onclose = () => {
+  if (document.activeElement === $("chatButton")) $("chatButton").blur();
+};
+$("goToSetup").onclick = () => {
+  $("chat").close();
+  $("name").focus();
+  $("setup").scrollIntoView({ block: "center" });
+};
+$("quiet").onclick = () => {
+  const muted = $("quiet").getAttribute("aria-pressed") !== "true";
+  $("quiet").setAttribute("aria-pressed", muted);
+  $("quiet").textContent = muted ? "Unmute alerts" : "Mute alerts";
+};
+$("compose").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("message").value.trim();
+  if (!text || performance.now() - lastChat < 700) return;
+  lastChat = performance.now();
+  send("chat", { text });
+  $("message").value = "";
+  $("chat").close();
+};

@@ -1,7 +1,10 @@
-const { placement, slots, covers } = require("./arsenal");
+const { laserSeconds, placement, slots, covers } = require("./arsenal");
 const { maps, blocked } = require("./maps");
 
+const Navigation = require("./navigation");
 class Combat {
+  loot = [];
+  mines = [];
   blocks = [];
   effects = [];
   constructor(index, board) {
@@ -10,6 +13,7 @@ class Combat {
   }
   reset(p) {
     Object.assign(p, {
+      pickup: null,
       shield: !!p.mods[14],
       laser: 0,
       blast: 0,
@@ -32,6 +36,29 @@ class Combat {
     this.blocks = this.blocks.filter((b) => --b.life > 0);
     this.effects = this.effects.filter((e) => --e.life > 0);
   }
+  arm(mine, owner) {
+    if (mine.fuse) return;
+    mine.owner = owner;
+    mine.fuse = 30;
+  }
+  tickMines(players) {
+    this.mines = this.mines.filter((m) => {
+      if (!m.fuse || --m.fuse > 0) return true;
+      const radius = 120;
+      this.effects.push({ kind: "blast", x: m.x, y: m.y, radius, life: 14 });
+      for (const p of players) {
+        const d = Math.hypot(p.x - m.x, p.y - m.y);
+        if (d <= radius)
+          this.hit(
+            p,
+            p.id === m.owner ? null : m.owner,
+            Math.round(65 - (40 * d) / radius),
+            players,
+          );
+      }
+      return false;
+    });
+  }
   hit(p, owner, damage, players) {
     if (p.hp <= 0 || p.id === owner) return;
     if (p.shield) {
@@ -43,7 +70,7 @@ class Combat {
       attacker.hp = Math.min(attacker.max, attacker.hp + 5);
     p.hp -= damage;
     p.flash = 5;
-    if (p.hp <= 0) this.board.knockout(owner);
+    if (p.hp <= 0 && owner !== null) this.board.knockout(owner);
   }
   action(p, m, players, shots) {
     if (p.hp <= 0) return;
@@ -76,7 +103,7 @@ class Combat {
         return;
       }
       p.aiming = false;
-      p.laser = 300;
+      p.laser = laserSeconds * 60;
       const dx = Math.cos(m.a),
         dy = Math.sin(m.a);
       this.effects.push({
@@ -87,6 +114,12 @@ class Combat {
         c: p.c,
         life: 14,
       });
+      for (const mine of this.mines) {
+        const x = mine.x - p.x,
+          y = mine.y - p.y;
+        if (x * dx + y * dy >= 0 && Math.abs(x * dy - y * dx) <= 16)
+          this.arm(mine, p.id);
+      }
       for (const q of players) {
         const x = q.x - p.x,
           y = q.y - p.y;
@@ -105,6 +138,7 @@ class Combat {
         maps[this.index].walls,
         this.blocks,
         players,
+        [...this.mines, ...this.loot],
       );
       if (pos) {
         this.blocks.push({ ...pos, c: p.c, life: 600 });
@@ -133,16 +167,13 @@ class Combat {
       .filter((p) => p.id !== s.id && p.hp > 0)
       .sort((a, b) => distance(a) - distance(b))[0];
     if (!q) return;
-    const a = Math.atan2(s.vy, s.vx),
-      diff = Math.atan2(q.y - s.y, q.x - s.x) - a;
-    const angle =
-      a +
-      Math.max(
-        -0.065,
-        Math.min(0.065, Math.atan2(Math.sin(diff), Math.cos(diff))),
-      );
-    s.vx = 5 * Math.cos(angle);
-    s.vy = 5 * Math.sin(angle);
+    if (
+      !this.nav ||
+      this.nav.blocks.length !== this.blocks.length ||
+      this.blocks.some((b, i) => b !== this.nav.blocks[i])
+    )
+      this.nav = new Navigation(maps[this.index].walls, this.blocks);
+    this.nav.steer(s, q);
   }
   impact(s, players) {
     if (s.kind) {
@@ -155,7 +186,7 @@ class Combat {
             q,
             s.id,
             Math.round(
-              (s.kind === "seeker" ? 56 : 46) * (1 - (0.75 * d) / radius),
+              (s.kind === "seeker" ? 62 : 46) * (1 - (0.75 * d) / radius),
             ),
             players,
           );
@@ -166,7 +197,7 @@ class Combat {
   advance(s, players) {
     if (--s.life <= 0) return this.impact(s, players);
     if (s.kind === "seeker") this.guide(s, players);
-    if (this.solid(s.x + s.vx, s.y, s.r)) {
+    if (this.solid(s.x + s.vx, s.kind === "seeker" ? s.y + s.vy : s.y, s.r)) {
       if (s.b-- <= 0) return this.impact(s, players);
       s.vx *= -1;
     }
@@ -176,6 +207,12 @@ class Combat {
       s.vy *= -1;
     }
     s.y += s.vy;
+    for (const mine of this.mines) {
+      if (!mine.fuse && Math.hypot(mine.x - s.x, mine.y - s.y) <= 12 + s.r) {
+        this.arm(mine, s.id);
+        return this.impact(s, players);
+      }
+    }
     for (const p of players) {
       if (
         p.hp > 0 &&

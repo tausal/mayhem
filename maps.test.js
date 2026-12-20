@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { maps, spawn, blocked, mapForRound } = require("./maps");
+const { maps, spawn, seats, blocked, mapForRound } = require("./maps");
 
 for (const [index, map] of maps.entries()) {
   test(map.name + " has solid walls and eight routes to the center", () => {
@@ -32,3 +32,45 @@ for (const [index, map] of maps.entries()) {
     assert.equal(mapForRound(index, false, 3), index);
   });
 }
+
+const closest = (points) => {
+  let min = Infinity;
+  for (const a of points)
+    for (const b of points)
+      if (a !== b) min = Math.min(min, Math.hypot(a[0] - b[0], a[1] - b[1]));
+  return min;
+};
+
+test("every player count gets distinct, well spread starting seats", () => {
+  for (let n = 1; n <= 8; n++) {
+    const starts = seats(n, 1);
+    assert.equal(starts.length, n);
+    assert.equal(new Set(starts.map(String)).size, n);
+    for (const point of starts) assert.ok(spawn.includes(point));
+    // Never worse than handing out the first n spawn points.
+    if (n > 1) assert.ok(closest(starts) >= closest(spawn.slice(0, n)));
+  }
+  assert.deepEqual(seats(2, 1), [spawn[0], spawn[1]]);
+  assert.ok(closest(seats(3, 1)) > 600, "three ships start far apart");
+  assert.ok(closest(seats(5, 1)) > 400);
+  assert.ok(closest(seats(6, 1)) > 400);
+});
+
+test("players rotate through every seat over consecutive rounds", () => {
+  for (const n of [2, 3, 4, 5]) {
+    const visited = Array.from({ length: n }, () => new Set());
+    for (let round = 1; round <= n; round++)
+      seats(n, round).forEach((point, i) => visited[i].add(String(point)));
+    for (const seen of visited) assert.equal(seen.size, n);
+  }
+});
+
+test("every arena advertises a tip and a player-count range", () => {
+  assert.ok(maps.length >= 7);
+  assert.equal(new Set(maps.map((m) => m.name)).size, maps.length);
+  for (const map of maps) {
+    assert.ok(map.tip.length > 10, map.name);
+    assert.match(map.best, /^\d–\d$/, map.name);
+    assert.equal(map.colors.length, 5, map.name);
+  }
+});
