@@ -2,6 +2,10 @@ const { laserSeconds, placement, slots, covers } = require("./arsenal");
 const { maps, blocked } = require("./maps");
 
 const Navigation = require("./navigation");
+
+// Seeker tuning: peak blast damage and recharge in 60 Hz ticks (8 seconds).
+const seekerDamage = 52;
+const seekerRecharge = 8 * 60;
 class Combat {
   loot = [];
   mines = [];
@@ -93,7 +97,7 @@ class Combat {
     }
     if (!Number.isFinite(m.a)) return;
     if (m.type === "missile" && p.mods[10] && !p.missile) {
-      p.missile = 420;
+      p.missile = seekerRecharge;
       this.launch(p, m.a, "seeker", shots);
     }
     if (m.type !== "click") return;
@@ -186,7 +190,8 @@ class Combat {
             q,
             s.id,
             Math.round(
-              (s.kind === "seeker" ? 62 : 46) * (1 - (0.75 * d) / radius),
+              (s.kind === "seeker" ? seekerDamage : 46) *
+                (1 - (0.75 * d) / radius),
             ),
             players,
           );

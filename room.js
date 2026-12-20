@@ -8,6 +8,8 @@ const { maps, seats, mapForRound } = require("./maps");
 
 const winsNeeded = 3;
 const capacity = 8;
+// Seconds a dropped pilot's ship waits mid-match for them to reconnect.
+const graceTicks = 60 * 60;
 const botNames = ["Nova", "Orbit", "Bolt", "Jinx", "Flare", "Echo", "Blitz", "Flux"];
 const choose = (a) => a[Math.floor(Math.random() * a.length)];
 
@@ -24,6 +26,9 @@ class Room {
   randomUpgrades = false;
   rotate = false;
   arenaIndex = 0;
+  // Private per-pilot data that must never reach snapshots.
+  owners = new Map(); // pilot id -> browser id
+  watchers = new Map(); // socket pilot id -> { name, c, browserId }
 
   constructor(id, name, board, nextId) {
     this.id = id;
@@ -34,11 +39,12 @@ class Room {
   }
 
   host() {
-    return this.players.find((p) => !p.bot)?.id;
+    return this.players.find((p) => !p.bot && !p.offline)?.id;
   }
-  // A lobby with no humans left is closed by the server.
+  // A lobby closes once no humans remain, counting dropped pilots who are
+  // still inside their grace period, so everyone can reconnect after an outage.
   get empty() {
-    return !this.host();
+    return !this.players.some((p) => !p.bot);
   }
   get full() {
     return this.players.length >= capacity;
@@ -48,6 +54,13 @@ class Room {
   }
   has(id) {
     return this.players.some((p) => p.id === id);
+  }
+  watching(id) {
+    return this.watchers.has(id);
+  }
+  // Mid-match, a dropped ship stays for a while so its pilot can reconnect.
+  get midMatch() {
+    return !["lobby", "end"].includes(this.phase);
   }
 
   add(id, name, c, bot = false, browserId) {
@@ -65,24 +78,69 @@ class Room {
       mods: Array(upgrades.length).fill(0),
       input: {},
     });
+    if (browserId) this.owners.set(id, browserId);
     this.board.join(this.players.at(-1), browserId);
     return true;
   }
 
+  disconnect(id) {
+    const p = this.players.find((p) => p.id === id);
+    if (!p) return this.watchers.delete(id);
+    if (!this.midMatch || !this.owners.has(id)) return this.leave(id);
+    p.offline = Math.max(1, this.frame);
+    p.input = {};
+    p.aiming = false;
+  }
+
+  // Returns the pilot id a reconnecting browser should take over, if any.
+  resume(browserId) {
+    for (const p of this.players)
+      if (p.offline && this.owners.get(p.id) === browserId) {
+        delete p.offline;
+        return p.id;
+      }
+  }
+
+  dropOffline() {
+    for (const p of this.players.filter((p) => p.offline)) this.leave(p.id);
+  }
+
+  watch(id, name, c, browserId) {
+    const color = Number.isInteger(c) && c >= 0 && c < capacity ? c : 0;
+    this.watchers.set(id, { name, c: color, browserId });
+  }
+
+  // Watchers become players when the next match can include them.
+  admit() {
+    for (const [id, w] of this.watchers) {
+      if (this.full) break;
+      this.watchers.delete(id);
+      this.add(id, w.name, w.c, false, w.browserId);
+    }
+  }
+
   leave(id) {
-    if (!this.has(id)) return;
+    if (this.watchers.delete(id) || !this.has(id)) return;
     this.board.leave(id);
+    this.owners.delete(id);
     this.players = this.players.filter((p) => p.id !== id);
     if (this.empty) {
-      for (const bot of this.players) this.board.leave(bot.id);
+      for (const other of this.players) this.board.leave(other.id);
       this.players = [];
+      return;
     }
-    if (this.players.length < 2) {
-      this.phase = "lobby";
-      this.shots = [];
-      this.round = 0;
-      this.ticks = 0;
-    }
+    if (this.players.length < 2) this.toLobby();
+    else if (this.phase === "lobby") this.admit();
+  }
+
+  toLobby() {
+    this.phase = "lobby";
+    this.shots = [];
+    this.round = 0;
+    this.ticks = 0;
+    this.players.forEach((p) => (p.score = 0));
+    this.dropOffline();
+    this.admit();
   }
 
   bot() {
@@ -103,11 +161,7 @@ class Room {
     if (this.phase === "pick" && m.type === "pick") grant(p, m.pick);
     if (this.host() !== id) return;
     if (m.type === "rematch" && this.phase === "end") return this.startMatch();
-    if (m.type === "back" && this.phase === "end") {
-      this.phase = "lobby";
-      this.round = 0;
-      this.players.forEach((p) => (p.score = 0));
-    }
+    if (m.type === "back" && this.phase === "end") this.toLobby();
     if (this.phase !== "lobby") return;
     if (m.type === "map" && Number.isInteger(m.index) && maps[m.index])
       this.selected = m.index;
@@ -125,6 +179,8 @@ class Room {
   }
 
   startMatch() {
+    this.dropOffline();
+    this.admit();
     if (this.players.length === 1) this.bot();
     this.board.markPlaying(this.players);
     this.players.forEach((p) => {
@@ -251,6 +307,8 @@ class Room {
 
   tick() {
     this.frame++;
+    for (const p of this.players)
+      if (p.offline && this.frame - p.offline > graceTicks) this.leave(p.id);
     if (this.phase === "lobby" || this.phase === "end") return;
     this.ticks--;
     if (this.phase === "result") this.combat.step();
@@ -338,6 +396,7 @@ class Room {
       host: host?.name ?? "",
       c: host?.c ?? 0,
       players: this.players.length,
+      watchers: this.watchers.size,
       capacity,
       phase: this.phase,
       round: this.round,
@@ -347,4 +406,4 @@ class Room {
   }
 }
 
-module.exports = { Room, capacity, winsNeeded };
+module.exports = { Room, capacity, winsNeeded, graceTicks };

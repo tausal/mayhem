@@ -69,7 +69,7 @@ test("seekers navigate every spawn pair without wall impact before timeout", () 
       }
   });
 });
-test("seekers steer around newly built blocks and use the 62 damage peak", () => {
+test("seekers steer around newly built blocks and use the 52 damage peak", () => {
   const arena = new Combat(0, {});
   const p = pilot(1, 85, 300),
     q = pilot(2, 600, 300),
@@ -84,5 +84,5 @@ test("seekers steer around newly built blocks and use the 62 damage peak", () =>
   assert.ok(q.hp < 100);
   q.hp = 100;
   arena.impact({ ...s, x: q.x, y: q.y }, [p, q]);
-  assert.equal(q.hp, 38);
+  assert.equal(q.hp, 48);
 });

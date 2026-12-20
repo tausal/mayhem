@@ -69,7 +69,9 @@ const clean = (text, length) =>
     .replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/g, " ")
     .trim()
     .slice(0, length);
-const roomOf = (id) => [...rooms.values()].find((r) => r.has(id));
+// The room a pilot plays in or watches.
+const roomOf = (id) =>
+  [...rooms.values()].find((r) => r.has(id) || r.watching(id));
 const lobbies = () =>
   [...rooms.values()].filter((r) => !r.empty).map((r) => r.summary());
 
@@ -77,9 +79,24 @@ function leaveRoom(s) {
   const room = roomOf(s.pilotId);
   if (!room) return;
   room.leave(s.pilotId);
-  if (room.empty) rooms.delete(room.id);
+  closeIfEmpty(room);
+  backToBrowser(s);
+}
+
+function backToBrowser(s) {
   if (s.readyState === 1) s.send(JSON.stringify({ room: null }));
   sendLobbies(s);
+}
+
+// A lobby with no connected humans closes and its watchers return to the list.
+function closeIfEmpty(room) {
+  if (!room.empty) return;
+  const watchers = [...room.watchers.keys()];
+  for (const id of watchers) room.leave(id);
+  for (const p of [...room.players]) room.leave(p.id);
+  rooms.delete(room.id);
+  for (const s of ws.clients)
+    if (watchers.includes(s.pilotId)) backToBrowser(s);
 }
 
 function sendLobbies(s) {
@@ -88,14 +105,33 @@ function sendLobbies(s) {
   s.send(s.lobbyList);
 }
 
+const browserIdOf = (m) =>
+  typeof m.browserId === "string" && /^[a-f0-9]{32}$/.test(m.browserId)
+    ? m.browserId
+    : undefined;
+
 function enterRoom(s, room, m) {
   const id = s.pilotId;
   const name = clean(m.name, 14) || "Pilot " + id;
-  const browserId =
-    typeof m.browserId === "string" && /^[a-f0-9]{32}$/.test(m.browserId)
-      ? m.browserId
-      : undefined;
-  return room.add(id, name, m.c, false, browserId);
+  return room.add(id, name, m.c, false, browserIdOf(m));
+}
+
+function watchRoom(s, room, m) {
+  const id = s.pilotId;
+  room.watch(id, clean(m.name, 14) || "Pilot " + id, m.c, browserIdOf(m));
+}
+
+// A reconnecting browser takes back the ship it left mid-match.
+function resume(s, m) {
+  const browserId = browserIdOf(m);
+  if (!browserId) return;
+  for (const room of rooms.values()) {
+    const id = room.resume(browserId);
+    if (!id) continue;
+    s.pilotId = id;
+    s.send(JSON.stringify({ id, maps, addresses, resumed: true }));
+    return;
+  }
 }
 
 ws.on("connection", (s) => {
@@ -103,7 +139,12 @@ ws.on("connection", (s) => {
   let nextChat = 0;
   s.send(JSON.stringify({ id: s.pilotId, maps, addresses }));
   sendLobbies(s);
-  s.on("close", () => leaveRoom(s));
+  s.on("close", () => {
+    const room = roomOf(s.pilotId);
+    if (!room) return;
+    room.disconnect(s.pilotId);
+    closeIfEmpty(room);
+  });
   s.on("message", (raw) => {
     let m;
     try {
@@ -122,24 +163,31 @@ ws.on("connection", (s) => {
           clean(m.title, 24) || fresh.players[0].name + "'s lobby";
         rooms.set(fresh.id, fresh);
       }
-      if (m.type === "join") {
-        const target = rooms.get(m.room);
-        if (target?.open && !target.empty) enterRoom(s, target, m);
-      }
+      const target = rooms.get(m.room);
+      if (m.type === "join" && target?.open && !target.empty)
+        enterRoom(s, target, m);
+      if (m.type === "watch" && target && !target.empty && !target.open)
+        watchRoom(s, target, m);
+      if (m.type === "resume") resume(s, m);
       return;
     }
     if (m.type === "leave") return leaveRoom(s);
     if (m.type === "chat") {
-      const p = room.players.find((p) => p.id === id);
+      const p =
+        room.players.find((p) => p.id === id) ?? room.watchers.get(id);
       if (typeof m.text !== "string" || performance.now() < nextChat) return;
       const text = clean(m.text, 160);
       if (!text) return;
       nextChat = performance.now() + 650;
       const packet = JSON.stringify({
-        chat: { name: p.name, c: p.c, id: p.id, text },
+        chat: { name: p.name, c: p.c, id, text },
       });
       for (const peer of ws.clients)
-        if (peer.readyState === 1 && room.has(peer.pilotId)) peer.send(packet);
+        if (
+          peer.readyState === 1 &&
+          (room.has(peer.pilotId) || room.watching(peer.pilotId))
+        )
+          peer.send(packet);
       return;
     }
     room.handle(id, m);
@@ -158,7 +206,10 @@ function runStep() {
   nextStep = Math.max(now, nextStep + stepMs);
   setTimeout(runStep, nextStep - now);
   frame++;
-  for (const room of rooms.values()) room.tick();
+  for (const room of [...rooms.values()]) {
+    room.tick();
+    closeIfEmpty(room);
+  }
   broadcast();
 }
 
@@ -182,6 +233,7 @@ function broadcast() {
       k === "input" ? undefined : v,
     );
     for (const p of room.players) members.set(p.id, snapshot);
+    for (const id of room.watchers.keys()) members.set(id, snapshot);
   }
   for (const s of ready) {
     const snapshot = members.get(s.pilotId);

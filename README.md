@@ -10,11 +10,17 @@ A touch and keyboard/mouse arena game for 2–8 ships. One computer runs the ser
 4. Friends on the same network open the address printed beside “Friends” in the terminal. If there are several, use the host's Wi-Fi or Ethernet IPv4 address with port 3000. Guest Wi-Fi may isolate devices. No internet or port forwarding is needed during play.
 5. Friends enter a name and color, then select **Join** beside your lobby in the **Lobbies** list. Wait for them before starting. Add bots to fill open spots, or choose Play vs bot immediately when alone.
 
-Press Ctrl+C in the terminal to stop hosting. Only run on a trusted LAN. Anyone who can reach the server can create a lobby or join an open one. Match scores reset for each rematch. Refreshing disconnects your ship and the next human takes over if the host leaves.
+Press Ctrl+C in the terminal to stop hosting. Only run on a trusted LAN. Anyone who can reach the server can create a lobby or join an open one. Match scores reset for each rematch. If the host leaves, the next human in the lobby takes over.
 
 ### Lobbies
 
-One server can run several games at once. Anyone can create a lobby and becomes its host, controlling the arena, upgrade mode, bots and start. The **Lobbies** list on the home screen updates live with each lobby's host, player count and arena. Lobbies with a match in progress show **Playing** and can't be joined until they return to the lobby. Full lobbies (eight ships) show **Full**. Leaving returns you to the list, and a lobby closes when its last human leaves. Up to 24 lobbies can be open at once.
+One server can run several games at once. Anyone can create a lobby and becomes its host, controlling the arena, upgrade mode, bots and start. The **Lobbies** list on the home screen updates live with each lobby's host, player count and arena. Leaving returns you to the list, and a lobby closes when its last human leaves. Up to 24 lobbies can be open at once.
+
+### Watching and rejoining
+
+Lobbies with a match in progress, or with all eight spots taken, show **Watch** instead of **Join**. Watchers see the live match and can use the lobby chat. When the match returns to the lobby or the host starts a rematch, watchers join as players while spots remain.
+
+If you refresh or lose your connection mid-match, your ship stays in the arena for 60 seconds, marked as reconnecting. Open the game again in the same browser and you're put straight back into your ship with your upgrades and score. A lobby stays open during those 60 seconds even if everyone dropped at once, such as during a Wi-Fi outage. Leaving with the **Leave** button, or disconnecting in the lobby or on the results screen, removes you right away.
 
 ## Play
 
@@ -54,7 +60,7 @@ Open the host address in a browser on the same network. Touch controls appear au
 - **2 · Laser** unlocks a piercing shot. Click once to show a targeting line visible to everyone. Move your mouse to aim, then click again to fire through all walls and ships for 55 damage. Right click or Escape cancels aim. A shot recharges in 15 seconds.
 - **3 · Blast cannon** fires an explosive shell per click. It bursts on contact or after 2.5 seconds, dealing more damage near the center. Reload takes 1.5 seconds.
 - **4 · Barricade** previews a block at the cursor. Click when green to attach it to permanent cover. Three blocks per round, each lasting ten seconds. Blocks stop ships and projectiles. Expiration does not refund a block.
-- **Q · Seeker** launches toward the cursor and turns toward the nearest opponent. It steers around walls and barricades, including newly placed blocks. It explodes on impact or after three seconds, deals up to 62 damage and recharges in seven seconds.
+- **Q · Seeker** launches toward the cursor and turns toward the nearest opponent. It steers around walls and barricades, including newly placed blocks. It explodes on impact or after three seconds, deals up to 52 damage and recharges in eight seconds.
 - **Space · Dash** bursts along your movement direction or aim every 2.5 seconds once unlocked.
 
 New weapons and the builder equip automatically when chosen. Switch back to the blaster with 1 while other weapons recharge. The bar below the arena shows unlocked controls and cooldowns.

@@ -124,7 +124,7 @@ test("seeker turns, respects cooldown and detonates at the fuse limit", () => {
   assert.equal(shots.length, 1);
   const s = shots[0];
   assert.equal(s.life, 180);
-  assert.equal(p.missile, 420);
+  assert.equal(p.missile, 480);
   combat.advance(s, players);
   assert.ok(s.vy > 0);
   s.life = 1;

@@ -16,7 +16,7 @@ const Arsenal = (() => {
       "2",
     ],
     ["Blast cannon", "Explode on impact for area damage. 1.5s reload.", "3"],
-    ["Seeker", "Homes around walls. 3s fuse, 7s recharge.", "Q"],
+    ["Seeker", "Homes around walls. 3s fuse, 8s recharge.", "Q"],
     [
       "Barricade",
       "Click next to a wall. Three blocks per round, lasting 10s.",

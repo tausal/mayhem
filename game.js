@@ -97,6 +97,8 @@ function connect() {
       buildMaps();
       $("status").className = "on";
       $("status").textContent = "Connected";
+      // Ask to take back a ship this browser left mid-match.
+      if (!s.resumed) send("resume", { browserId: pilotBrowserId() });
       home();
       return;
     }
@@ -110,7 +112,8 @@ function connect() {
       if (s.room === null) exitRoom();
       return;
     }
-    const p = s.players.find((p) => p.id === id);
+    // Watchers get a stand-in ship with no hull so the spectating view applies.
+    const p = s.players.find((p) => p.id === id) ?? spectator();
     if (s.phase === "fight" && state?.phase === "fight")
       for (const q of s.players) {
         const old = state.players.find((t) => t.id === q.id);
@@ -171,6 +174,21 @@ function connect() {
 }
 let standings = [],
   lobbyList = [];
+function spectator() {
+  return {
+    id,
+    spectator: true,
+    hp: 0,
+    max: 0,
+    x: 500,
+    y: 300,
+    slot: 1,
+    stock: 0,
+    mods: upgrades.map(() => 0),
+    options: null,
+    reward: null,
+  };
+}
 // Leave the current room view, whether we left, it closed or we disconnected.
 function exitRoom() {
   clearControls();
@@ -222,17 +240,21 @@ function renderLobbies() {
       detail.textContent = [
         "Host " + l.host,
         l.players + " / " + l.capacity,
+        l.watchers ? l.watchers + " watching" : "",
         l.phase === "lobby" ? l.map : "In match · Round " + l.round,
-      ].join(" · ");
+      ]
+        .filter(Boolean)
+        .join(" · ");
       info.append(title, detail);
       const join = document.createElement("button");
       join.type = "button";
-      join.textContent =
-        l.phase !== "lobby" ? "Playing" : l.open ? "Join" : "Full";
-      join.disabled = !l.open;
+      // Lobbies mid-match or full can be watched; watchers join the next match.
+      join.textContent = l.open ? "Join" : "Watch";
+      if (!l.open) join.className = "watch";
+      join.title = l.open ? "" : "Watch now and join the next match";
       join.onclick = () => {
         if (!$("setup").reportValidity()) return;
-        send("join", { room: l.id, ...pilot() });
+        send(l.open ? "join" : "watch", { room: l.id, ...pilot() });
       };
       row.append(icon, info, join);
       return row;
@@ -408,7 +430,9 @@ function lobby() {
   $("bot").disabled = players.length === 8;
   $("start").textContent = players.length === 1 ? "Play vs bot" : "Start match";
   $("wait").hidden = host === id;
-  $("wait").textContent = "Waiting for the host to start…";
+  $("wait").textContent = me.spectator
+    ? "This lobby is full. You'll join when a spot opens."
+    : "Waiting for the host to start…";
 }
 // getRandomValues also works over plain HTTP on a LAN.
 function pilotBrowserId() {
@@ -498,7 +522,8 @@ arena.onpointerdown = (e) => {
     send("cancel");
     return;
   }
-  if (e.button !== 0 || !me || state.phase !== "fight") return;
+  if (e.button !== 0 || !me || me.spectator || state.phase !== "fight")
+    return;
   if (aimPointer !== null) return;
   aimPointer = e.pointerId;
   arena.setPointerCapture(e.pointerId);
@@ -520,7 +545,8 @@ arena.onlostpointercapture =
       }
     };
 function input(dash) {
-  if (!me || !["fight", "ready"].includes(state.phase)) return;
+  if (!me || me.spectator || !["fight", "ready"].includes(state.phase))
+    return;
   if (dash) dashUntil = performance.now() + 65;
   const down = (k) => (keys["Key" + k] ? 1 : 0);
   send("input", {
@@ -546,7 +572,8 @@ function draw() {
     ...players.map((p) => {
       const t = document.createElement("span");
       t.style.color = palette[p.c];
-      t.textContent = p.name + " • " + p.score;
+      t.textContent =
+        p.name + (p.offline ? " (reconnecting)" : "") + " • " + p.score;
       return t;
     }),
     phase === "fight" ? (state.ring ? "Red zone · " : "") + seconds + "s" : "",
@@ -554,7 +581,7 @@ function draw() {
   const reload = (t) => (t ? " · " + (t / 60).toFixed(1) + "s" : "");
   const gear = [
     "",
-    "1 Blaster",
+    me.spectator ? "" : "1 Blaster",
     me.mods[8] ? "2 Laser" + reload(me.laser) : "",
     me.mods[9] ? "3 Cannon" + reload(me.blast) : "",
     me.mods[11] ? "4 Blocks · " + me.stock : "",
@@ -573,7 +600,11 @@ function draw() {
   if (!touchMode)
     $("stats").replaceChildren(
       ...[
-        me.hp > 0 ? "Hull " + Math.ceil(me.hp) + " / " + me.max : "Spectating",
+        me.spectator
+          ? "Watching · You'll join the next match"
+          : me.hp > 0
+            ? "Hull " + Math.ceil(me.hp) + " / " + me.max
+            : "Spectating",
         ...gear,
         me.mods[10] ? "Q Seeker" + reload(me.missile) : "",
         me.mods[7] ? "Space Dash" + reload(me.dash) : "",
@@ -612,6 +643,11 @@ function draw() {
   o.replaceChildren();
   if (phase === "fight") return;
   const h = document.createElement("h3");
+  if (phase === "reveal" && me.reward == null) {
+    h.textContent = "Next round in " + seconds;
+    o.append(h);
+    return;
+  }
   if (phase === "reveal") {
     const [title, description, key] = upgrades[me.reward];
     h.textContent = "Random upgrade";
@@ -681,10 +717,13 @@ function draw() {
       actions.append(replay);
     } else {
       const hint = document.createElement("span");
-      hint.textContent = "Waiting for the host to rematch";
+      hint.textContent = me.spectator
+        ? "You'll join if the host starts a rematch"
+        : "Waiting for the host to rematch";
       actions.append(hint);
     }
-    b.textContent = host === id ? "Back to lobby" : "Leave match";
+    b.textContent =
+      host === id ? "Back to lobby" : me.spectator ? "Stop watching" : "Leave match";
     b.onclick = () => send(host === id ? "back" : "leave");
     actions.append(b);
     o.append(actions);
@@ -804,7 +843,12 @@ function paint(now) {
       g.textAlign = "center";
       g.font = "14px Space";
       g.fillStyle = "white";
-      g.fillText(p.id === id ? "YOU" : p.name, x, y - 4, 100);
+      g.fillText(
+        p.id === id ? "YOU" : p.name + (p.offline ? " ⋯" : ""),
+        x,
+        y - 4,
+        100,
+      );
       if (p.pickup) {
         const label = "+ " + upgrades[p.pickup.mod][0],
           cx = Math.max(68, Math.min(932, p.x)),
