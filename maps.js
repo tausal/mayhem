@@ -117,7 +117,7 @@ const maps = [
     name: "Halo",
     tip: "A broken ring guards the center. Hold it before the zone closes.",
     best: "3–6",
-    colors: ["#131418", "#24262f", "#9aa3b8", "#393e4c", "#e6ebf5"],
+    colors: ["#131418", "#262935", "#b9c2d6", "#555d72", "#f4f7ff"],
     walls: [
       // Eight segments with ship-wide gaps between them.
       [430, 120, 140, 30],

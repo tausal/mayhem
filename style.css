@@ -1088,3 +1088,84 @@ label small {
   color: #ffdb46;
   border: 1px solid #ffdb46;
 }
+
+/* Kill feed */
+#feed {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  pointer-events: none;
+  z-index: 1;
+}
+#feed div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #09081bcc;
+  font-size: 14px;
+  animation: feed 4.5s forwards;
+}
+#feed small {
+  margin: 0;
+  font-size: 12px;
+  color: #a2a8c7;
+}
+@keyframes feed {
+  0% { opacity: 0; transform: translateX(12px); }
+  6%, 80% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #feed div { animation: none; }
+}
+
+/* Host match settings */
+#match {
+  border: 0;
+  padding: 0;
+  margin: 18px 0 0;
+}
+#match legend {
+  font-size: 14px;
+  color: #c7c9dc;
+  margin-bottom: 6px;
+}
+#match .setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+}
+#match .setting span {
+  margin: 0;
+  font-size: 13px;
+  color: #acb1ca;
+}
+#match [data-key] {
+  display: flex;
+  gap: 5px;
+}
+#match button {
+  min-width: 48px;
+  padding: 6px 9px;
+  font-size: 13px;
+}
+#match [aria-pressed="true"] {
+  color: #ffdb46;
+  border-color: #ffdb46;
+  background: #302937;
+}
+#match:disabled button {
+  pointer-events: none;
+}
+#overlay .underdog {
+  color: #65ffc4;
+  margin: 6px 0 0;
+}

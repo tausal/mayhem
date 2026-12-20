@@ -24,19 +24,35 @@ If you refresh or lose your connection mid-match, your ship stays in the arena f
 
 ## Play
 
-Move with WASD and aim with the mouse. Last ship standing wins a round. The red zone starts closing 45 seconds into each 60-second round and shrinks for the final 15 seconds. At timeout the ship with the most remaining health wins, with ties scored as draws.
+Move with WASD and aim with the mouse. Last ship standing wins a round. Rounds last 60 seconds by default. The red zone closes in during the final 15 seconds. At timeout the ship with the most remaining health wins, with ties scored as draws.
 
 The host chooses an upgrade mode in the lobby. **Pick one of five** gives each player 12 seconds to choose before the first option is applied. **Random** assigns everyone one upgrade between rounds and displays it for three seconds. Rematches keep the selected mode.
 
-Five mines appear in random open spaces each round in both modes. Flying over them is safe. Hit one with a projectile or laser to start a half-second countdown. The flashing red circle shows the blast radius. Anyone inside can take damage, including the shooter. The player who triggered the mine gets credit for opponent knockouts.
+Five mines (by default) appear in random open spaces each round in both modes. Flying over them is safe. Hit one with a projectile or laser to start a half-second countdown. The flashing red circle shows the blast radius. Anyone inside can take damage, including the shooter. The player who triggered the mine gets credit for opponent knockouts.
 
-Permanent upgrades last for the match and never stack. In long matches, one-round bonuses fill empty slots when fewer than five permanent upgrades remain. First to three wins takes the match.
+Permanent upgrades last for the match and never stack. In long matches, one-round bonuses fill empty slots when fewer than five permanent upgrades remain. By default, the first to three round wins takes the match.
+
+### Match settings
+
+The host sets these in the lobby under **Match**:
+
+- **First to:** 2, 3 or 5 round wins.
+- **Round length:** 45, 60 or 90 seconds. The red zone always closes over the last 15 seconds.
+- **Mines:** none, 3, 5 or 8 per round.
+
+### Underdog bonus
+
+A pilot two or more round wins behind the leader gets a free one-round bonus, such as Force field or Repair kit, on top of their normal upgrade. It's announced on the upgrade screen and never takes the place of a card you could pick.
+
+### Combat feedback
+
+Damage numbers float up from every hit. Yellow numbers are damage you dealt and red numbers are damage you took. A kill feed in the top-right corner shows who knocked out whom and with what, including the red zone and mines. Explosions shake the screen more the closer they are, unless your system is set to reduce motion. Each weapon, hit, block, knockout and pickup has its own sound.
 
 ### Chat and loot
 
 Use **Chat** in the top bar. Join a lobby first, then press **Enter** or tap **Chat** to write to everyone in your lobby. Other lobbies can't see your messages. Press Enter to send or Escape to close. Messages are limited to 160 characters. The game keeps running while you type. Use **Mute alerts** to hide popups. Your browser keeps the last 60 messages until you leave or disconnect. The server does not store chat history.
 
-Fly over a green crate to pick up its labeled upgrade for the rest of the round. Two crates spawn at the start. More can appear at 15 and 30 seconds, with at most three on the map. Checked crates hold a bonus you already have and remain available to others.
+Fly over a green crate to pick up its labeled upgrade for the rest of the round. Two crates spawn at the start. More can appear every 15 seconds until the red zone starts closing, with at most three on the map. Checked crates hold a bonus you already have and remain available to others.
 
 - **Repair kit** restores 15 hull immediately and on the round's ten-second healing ticks.
 - **Fast bolts** increases blaster projectile speed by 35%.
@@ -71,7 +87,7 @@ The server runs physics and scoring. The browser renders the game and sends inpu
 
 ## Arenas
 
-Join or create a lobby to see the map previews. Each lobby's host picks the starting arena. Keep **Rotate maps each round** off for a fixed map, or turn it on to cycle through the following order after each round, including draws. Scores and upgrades carry over.
+Join or create a lobby to see the map previews. Each lobby's host picks the starting arena, or **Random** for a surprise arena each match (a different one every round with rotation on). Keep **Rotate maps each round** off for a fixed map, or turn it on to cycle through the following order after each round, including draws. Scores and upgrades carry over.
 
 - **Overdrive** is the original arena with a clear central firing line.
 - **Slipstream** has three lanes. Use the gaps to dodge incoming shots.

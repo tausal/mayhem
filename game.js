@@ -94,6 +94,7 @@ function connect() {
     if (s.id) {
       id = s.id;
       maps = s.maps;
+      choices = s.choices ?? {};
       buildMaps();
       $("status").className = "on";
       $("status").textContent = "Connected";
@@ -133,6 +134,7 @@ function connect() {
         $("chat").close();
       if (["ready", "pick", "reveal"].includes(s.phase)) $("board").close();
       sparks = [];
+      clearFeel();
       tone(s.phase === "fight" ? 980 : 540, 0.25);
       fire = false;
     }
@@ -146,18 +148,21 @@ function connect() {
           ),
       )
     )
-      tone(720, 0.18);
-    if (p?.laser > me?.laser) tone(1300, 0.4);
-    if (p?.blast > me?.blast || p?.missile > me?.missile) tone(150, 0.35);
-    if (p?.cd > me?.cd) tone(350);
-    if (p && me && (struck(p, me) || knockedOut(p, me))) tone(110, 0.2);
+      sfx.armed();
+    if (me && !me.spectator) {
+      if (p.laser > me.laser) sfx.laser();
+      if (p.blast > me.blast) sfx.cannon();
+      if (p.missile > me.missile) sfx.seeker();
+      if (p.cd > me.cd) sfx.blaster();
+    }
+    if (s.events?.length) handleEvents(s.events, s.players);
     previousFrame =
       s.phase === "fight" && state?.phase === "fight" ? state : null;
     receivedAt = performance.now();
     if (me && !p) resetChat();
     if (Boolean(me) !== Boolean(p) && $("chat").open) $("chat").close();
     if (p?.pickup && (!me?.pickup || p.pickup.life > me.pickup.life))
-      tone(950, 0.3);
+      sfx.pickup();
     state = s;
     me = p;
     const playing = !!me && s.phase !== "lobby";
@@ -173,7 +178,8 @@ function connect() {
   };
 }
 let standings = [],
-  lobbyList = [];
+  lobbyList = [],
+  choices = {};
 function spectator() {
   return {
     id,
@@ -355,10 +361,66 @@ function buildMaps() {
       const best = document.createElement("small");
       best.textContent = map.best;
       button.append(canvas, map.name, best);
+      button.dataset.index = index;
       button.onclick = () => send("map", { index });
       return button;
     }),
+    randomMapButton(),
   );
+}
+// Shown to pilots two or more rounds behind the leader.
+function underdogNote() {
+  const note = document.createElement("p");
+  note.className = "underdog";
+  note.textContent =
+    "Underdog bonus next round: " + upgrades[me.underdog][0];
+  return note;
+}
+function randomMapButton() {
+  const button = document.createElement("button");
+  const canvas = document.createElement("canvas");
+  canvas.width = 500;
+  canvas.height = 300;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#15172a";
+  ctx.fillRect(0, 0, 500, 300);
+  ctx.fillStyle = "#ffdb46";
+  ctx.font = "bold 190px Arial";
+  ctx.textAlign = "center";
+  ctx.fillText("?", 250, 220);
+  const best = document.createElement("small");
+  best.textContent = "Any";
+  button.append(canvas, "Random", best);
+  button.dataset.index = -1;
+  button.onclick = () => send("map", { index: -1 });
+  return button;
+}
+// Host match settings: first to N wins, round length and mines per round.
+function renderSettings() {
+  const labels = {
+    wins: (n) => n,
+    seconds: (n) => n + "s",
+    mines: (n) => (n ? n : "None"),
+  };
+  const current = {
+    wins: state.wins,
+    seconds: state.seconds,
+    mines: state.mineCount,
+  };
+  for (const row of $("match").querySelectorAll("[data-key]")) {
+    const key = row.dataset.key;
+    row.replaceChildren(
+      ...(choices[key] ?? []).map((value) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = labels[key](value);
+        b.setAttribute("aria-pressed", value === current[key]);
+        b.onclick = () => send("settings", { [key]: value });
+        return b;
+      }),
+    );
+  }
+  $("match").disabled = state.host !== id;
 }
 $("classic").onclick = () => send("mode", { random: false });
 $("random").onclick = () => send("mode", { random: true });
@@ -372,6 +434,9 @@ function lobby() {
     state.phase,
     id,
     state.selected,
+    state.wins,
+    state.seconds,
+    state.mineCount,
     state.rotate,
     state.randomUpgrades,
   ]);
@@ -388,7 +453,10 @@ function lobby() {
       : "Host selects";
   Array.from($("maps").children).forEach((button, i) => {
     button.disabled = host !== id;
-    button.setAttribute("aria-pressed", i === state.selected);
+    button.setAttribute(
+      "aria-pressed",
+      Number(button.dataset.index) === state.selected,
+    );
   });
   $("mode").disabled = host !== id;
   $("classic").setAttribute("aria-pressed", !state.randomUpgrades);
@@ -399,8 +467,10 @@ function lobby() {
   $("rotate").disabled = host !== id;
   $("rotate").checked = state.rotate;
   const chosen = maps[state.selected];
-  $("tip").textContent =
-    chosen.tip + " Best for " + chosen.best + " pilots.";
+  $("tip").textContent = chosen
+    ? chosen.tip + " Best for " + chosen.best + " pilots."
+    : "A surprise arena each match. Turn on rotation for a new one every round.";
+  renderSettings();
   $("heading").textContent = state.roomName;
   $("count").textContent = players.length + " / 8 players";
   $("roster").replaceChildren(
@@ -568,7 +638,7 @@ function draw() {
   arena.style.borderColor = colors[2];
   const seconds = Math.ceil(ticks / 60);
   $("hud").replaceChildren(
-    name + " · Round " + round,
+    name + " · Round " + round + " · First to " + state.wins,
     ...players.map((p) => {
       const t = document.createElement("span");
       t.style.color = palette[p.c];
@@ -667,6 +737,7 @@ function draw() {
       hint,
     );
     o.append(h, card);
+    if (me.underdog != null) o.append(underdogNote());
     return;
   }
   h.textContent =
@@ -681,6 +752,8 @@ function draw() {
           : winner +
             (phase === "end" ? " wins the match!" : " wins the round!");
   o.append(h);
+  if (["pick", "reveal"].includes(phase) && me.underdog != null)
+    o.append(underdogNote());
   if (phase === "pick" && me.options) {
     const list = document.createElement("div");
     list.className = "choices";
@@ -755,6 +828,9 @@ requestAnimationFrame(animate);
 function paint(now) {
   const dt = Math.max(0, Math.min(2, (now - lastPaint) * 0.03));
   lastPaint = now;
+  withShake(dt, () => paintScene(dt, now));
+}
+function paintScene(dt, now) {
   const t = Math.max(0, Math.min(1, (now - receivedAt) * 0.03));
   const { ring } = state;
   const { walls, colors } = maps[state.arenaIndex];

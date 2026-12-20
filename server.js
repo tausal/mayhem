@@ -4,7 +4,7 @@ const http = require("http"),
   { WebSocketServer } = require("ws");
 const Standings = require("./standings");
 const { maps } = require("./maps");
-const { Room } = require("./room");
+const { Room, choices } = require("./room");
 const board = new Standings();
 const port = Number(process.env.PORT) || 3000;
 const addresses = Object.values(os.networkInterfaces())
@@ -16,6 +16,7 @@ const files = {
   "/arsenal.js": "arsenal.js",
   "/touch.js": "touch.js",
   "/game.js": "game.js",
+  "/feel.js": "feel.js",
   "/art.js": "art.js",
   "/style.css": "style.css",
 };
@@ -129,7 +130,7 @@ function resume(s, m) {
     const id = room.resume(browserId);
     if (!id) continue;
     s.pilotId = id;
-    s.send(JSON.stringify({ id, maps, addresses, resumed: true }));
+    s.send(JSON.stringify({ id, maps, addresses, choices, resumed: true }));
     return;
   }
 }
@@ -137,7 +138,7 @@ function resume(s, m) {
 ws.on("connection", (s) => {
   s.pilotId = nextId();
   let nextChat = 0;
-  s.send(JSON.stringify({ id: s.pilotId, maps, addresses }));
+  s.send(JSON.stringify({ id: s.pilotId, maps, addresses, choices }));
   sendLobbies(s);
   s.on("close", () => {
     const room = roomOf(s.pilotId);

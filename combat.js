@@ -11,6 +11,9 @@ class Combat {
   mines = [];
   blocks = [];
   effects = [];
+  // Hits, blocks, knockouts and explosions since the last snapshot, so
+  // clients can show damage numbers, a kill feed and screen shake.
+  events = [];
   constructor(index, board) {
     this.index = index;
     this.board = board;
@@ -50,6 +53,7 @@ class Combat {
       if (!m.fuse || --m.fuse > 0) return true;
       const radius = 120;
       this.effects.push({ kind: "blast", x: m.x, y: m.y, radius, life: 14 });
+      this.events.push({ kind: "boom", x: m.x, y: m.y, radius });
       for (const p of players) {
         const d = Math.hypot(p.x - m.x, p.y - m.y);
         if (d <= radius)
@@ -58,15 +62,17 @@ class Combat {
             p.id === m.owner ? null : m.owner,
             Math.round(65 - (40 * d) / radius),
             players,
+            "mine",
           );
       }
       return false;
     });
   }
-  hit(p, owner, damage, players) {
+  hit(p, owner, damage, players, cause = "blaster") {
     if (p.hp <= 0 || p.id === owner) return;
     if (p.shield) {
       p.shield = false;
+      this.events.push({ kind: "block", id: p.id, x: p.x, y: p.y });
       return;
     }
     const attacker = players.find((q) => q.id === owner);
@@ -74,7 +80,10 @@ class Combat {
       attacker.hp = Math.min(attacker.max, attacker.hp + 5);
     p.hp -= damage;
     p.flash = 5;
-    if (p.hp <= 0 && owner !== null) this.board.knockout(owner);
+    this.events.push({ kind: "hit", id: p.id, by: owner, damage, x: p.x, y: p.y });
+    if (p.hp > 0) return;
+    this.events.push({ kind: "ko", id: p.id, by: owner, cause });
+    if (owner !== null) this.board.knockout(owner);
   }
   action(p, m, players, shots) {
     if (p.hp <= 0) return;
@@ -128,7 +137,7 @@ class Combat {
         const x = q.x - p.x,
           y = q.y - p.y;
         if (x * dx + y * dy >= 0 && Math.abs(x * dy - y * dx) <= 20)
-          this.hit(q, p.id, 55, players);
+          this.hit(q, p.id, 55, players, "laser");
       }
     }
     if (p.slot === 3 && p.mods[9] && !p.blast) {
@@ -183,6 +192,7 @@ class Combat {
     if (s.kind) {
       const radius = s.kind === "seeker" ? 94 : 110;
       this.effects.push({ kind: "blast", x: s.x, y: s.y, radius, life: 14 });
+      this.events.push({ kind: "boom", x: s.x, y: s.y, radius });
       for (const q of players) {
         const d = Math.hypot(q.x - s.x, q.y - s.y);
         if (d <= radius)
@@ -194,6 +204,7 @@ class Combat {
                 (1 - (0.75 * d) / radius),
             ),
             players,
+            s.kind === "shell" ? "cannon" : "seeker",
           );
       }
     }

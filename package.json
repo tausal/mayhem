@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test maps.test.js standings.test.js combat.test.js movement.test.js round.test.js extras.test.js lobbies.test.js"
+    "test": "node --test maps.test.js standings.test.js combat.test.js movement.test.js round.test.js extras.test.js lobbies.test.js gameplay.test.js"
   },
   "keywords": [],
   "author": "",

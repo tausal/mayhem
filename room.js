@@ -1,13 +1,21 @@
 // One lobby and its match. The server keeps any number of these side by side.
 const { upgrades, grant } = require("./arsenal");
-const { zoneRadius, roundTicks, distribute, scatter } = require("./round");
+const { zoneRadius, closingTicks, distribute, scatter } = require("./round");
 const { dropLoot, collectLoot } = require("./loot");
 const steer = require("./movement");
 const Combat = require("./combat");
 const { maps, seats, mapForRound } = require("./maps");
 
-const winsNeeded = 3;
 const capacity = 8;
+// Match settings the host can pick from in the lobby. The middle value of
+// each list is the default.
+const choices = {
+  wins: [2, 3, 5],
+  seconds: [45, 60, 90],
+  mines: [0, 3, 5, 8],
+};
+// The lobby's map picker uses this index for a random arena.
+const randomArena = -1;
 // Seconds a dropped pilot's ship waits mid-match for them to reconnect.
 const graceTicks = 60 * 60;
 const botNames = ["Nova", "Orbit", "Bolt", "Jinx", "Flare", "Echo", "Blitz", "Flux"];
@@ -23,6 +31,9 @@ class Room {
   ring = 0;
   frame = 0;
   selected = 0;
+  wins = 3;
+  seconds = 60;
+  mineCount = 5;
   randomUpgrades = false;
   rotate = false;
   arenaIndex = 0;
@@ -163,8 +174,16 @@ class Room {
     if (m.type === "rematch" && this.phase === "end") return this.startMatch();
     if (m.type === "back" && this.phase === "end") this.toLobby();
     if (this.phase !== "lobby") return;
-    if (m.type === "map" && Number.isInteger(m.index) && maps[m.index])
+    if (
+      m.type === "map" &&
+      Number.isInteger(m.index) &&
+      (maps[m.index] || m.index === randomArena)
+    )
       this.selected = m.index;
+    if (m.type === "settings")
+      for (const key of ["wins", "seconds", "mines"])
+        if (choices[key].includes(m[key]))
+          this[key === "mines" ? "mineCount" : key] = m[key];
     if (m.type === "mode" && typeof m.random === "boolean")
       this.randomUpgrades = m.random;
     if (m.type === "rotate" && typeof m.enabled === "boolean")
@@ -176,6 +195,18 @@ class Room {
       this.leave(m.id);
     if (m.type === "bot") this.bot();
     if (m.type === "start") this.startMatch();
+  }
+
+  // A random arena is drawn once per match, or each round with rotation on.
+  pickArena() {
+    if (this.selected !== randomArena)
+      return mapForRound(this.selected, this.rotate, this.round + 1);
+    const others = maps
+      .map((_, i) => i)
+      .filter((i) => maps.length < 2 || i !== this.arenaIndex);
+    if (this.round === 0 || this.rotate)
+      this.randomPick = others[Math.floor(Math.random() * others.length)];
+    return this.randomPick;
   }
 
   startMatch() {
@@ -195,9 +226,9 @@ class Room {
   begin() {
     this.phase = "ready";
     this.ticks = 150;
-    this.arenaIndex = mapForRound(this.selected, this.rotate, this.round + 1);
+    this.arenaIndex = this.pickArena();
     this.combat = new Combat(this.arenaIndex, this.board);
-    this.combat.mines = scatter(this.arenaIndex);
+    this.combat.mines = scatter(this.arenaIndex, this.mineCount);
     dropLoot(this.combat, []);
     dropLoot(this.combat, []);
     this.round++;
@@ -258,8 +289,11 @@ class Room {
     steer(p, x, y, (3.6 + 0.52 * speed) * (p.bot ? 0.82 : 1), (u, v, r) =>
       combat.solid(u, v, r),
     );
-    if (ring && Math.hypot(p.x - 500, p.y - 300) > ring)
+    if (ring && Math.hypot(p.x - 500, p.y - 300) > ring) {
       p.hp -= p.mods[16] ? 0.325 : 0.65;
+      if (p.hp <= 0)
+        combat.events.push({ kind: "ko", id: p.id, by: null, cause: "zone" });
+    }
     if (p.hp > 0 && p.mods[12] && ticks % 600 === 0)
       p.hp = Math.min(p.max, p.hp + 15);
     if (p.cd > 0) p.cd--;
@@ -315,13 +349,13 @@ class Room {
     if (this.phase === "ready") {
       if (!this.ticks) {
         this.phase = "fight";
-        this.ticks = roundTicks;
+        this.ticks = this.seconds * 60;
       }
       return;
     }
     if (this.phase === "result") {
       if (!this.ticks) {
-        if (this.players.some((p) => p.score >= winsNeeded)) {
+        if (this.players.some((p) => p.score >= this.wins)) {
           this.phase = "end";
           return;
         }
@@ -347,7 +381,10 @@ class Room {
     combat.tickMines(players);
     for (const p of players) if (p.hp > 0) this.move(p);
     for (const p of players) if (p.pickup && !--p.pickup.life) p.pickup = null;
-    if (this.ticks === 2700 || this.ticks === 1800) dropLoot(combat, players);
+    // More crates every 15 seconds until the zone starts closing.
+    const elapsed = this.seconds * 60 - this.ticks;
+    if (elapsed % 900 === 0 && elapsed && this.ticks > closingTicks)
+      dropLoot(combat, players);
     collectLoot(combat, players);
     this.shots = this.shots.filter((s) => combat.advance(s, players));
     const alive = players.filter((p) => p.hp > 0).sort((a, b) => b.hp - a.hp);
@@ -358,14 +395,18 @@ class Room {
       const shown = (p) => p && Math.ceil(p.hp);
       if (alive.length && shown(alive[0]) !== shown(alive[1])) {
         alive[0].score++;
-        this.board.roundWon(alive[0].id, alive[0].score === winsNeeded);
+        this.board.roundWon(alive[0].id, alive[0].score === this.wins);
         this.winner = alive[0].name;
       }
     }
   }
 
+  // Called once per broadcast; events are handed out exactly once.
   snapshot() {
+    const events = this.combat.events;
+    this.combat.events = [];
     return {
+      events,
       room: this.id,
       roomName: this.name,
       players: this.players,
@@ -382,6 +423,9 @@ class Room {
       host: this.host(),
       ring: this.ring,
       selected: this.selected,
+      wins: this.wins,
+      seconds: this.seconds,
+      mineCount: this.mineCount,
       rotate: this.rotate,
       arenaIndex: this.arenaIndex,
     };
@@ -400,10 +444,10 @@ class Room {
       capacity,
       phase: this.phase,
       round: this.round,
-      map: maps[this.selected].name,
+      map: maps[this.selected]?.name ?? "Random arena",
       open: this.open,
     };
   }
 }
 
-module.exports = { Room, capacity, winsNeeded, graceTicks };
+module.exports = { Room, capacity, choices, randomArena, graceTicks };

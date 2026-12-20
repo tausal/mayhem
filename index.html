@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Upgrade Mayhem</title>
-    <link rel="stylesheet" href="/style.css?v=lobbies" />
+    <link rel="stylesheet" href="/style.css?v=feel" />
     <link rel="icon" href="data:," />
   </head>
   <body>
@@ -123,6 +123,21 @@
               ><button id="random">Random</button>
             </fieldset>
             <div id="modeHint"></div>
+            <fieldset id="match">
+              <legend>Match</legend>
+              <div class="setting">
+                <span>First to</span>
+                <div data-key="wins"></div>
+              </div>
+              <div class="setting">
+                <span>Round length</span>
+                <div data-key="seconds"></div>
+              </div>
+              <div class="setting">
+                <span>Mines</span>
+                <div data-key="mines"></div>
+              </div>
+            </fieldset>
             <button class="yellow" id="start">Start match</button>
             <p id="wait"></p>
           </div>
@@ -198,6 +213,7 @@
       <div id="hud"></div>
       <div class="field">
         <canvas id="arena" draggable="false" width="1000" height="600"></canvas>
+        <div id="feed" aria-live="polite"></div>
         <div id="overlay"></div>
       </div>
       <div id="stats"></div>
@@ -212,7 +228,8 @@
     </section>
     <script src="/art.js"></script>
     <script src="/arsenal.js"></script>
-    <script src="/game.js?v=lobbies"></script>
+    <script src="/feel.js?v=feel"></script>
+    <script src="/game.js?v=feel"></script>
     <script src="/touch.js"></script>
   </body>
 </html>
