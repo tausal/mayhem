@@ -1,5 +1,5 @@
 const { spawn } = require("./maps");
-const { upgrades, permanent } = require("./arsenal");
+const { upgrades, permanent, M } = require("./arsenal");
 
 // Use the existing round-only upgrades so collection never changes a loadout.
 function dropLoot(combat, players) {
@@ -30,8 +30,12 @@ function collectLoot(combat, players) {
       .sort((a, b) => dist(a) - dist(b))[0];
     if (!p) return true;
     p.mods[item.mod] = 1;
-    if (item.mod === 14) p.shield = true;
-    if (item.mod === 12) p.hp = Math.min(p.max, p.hp + 15);
+    if (item.mod === M.forceField) p.shield = true;
+    if (item.mod === M.repair) p.hp = Math.min(p.max, p.hp + 15);
+    if (item.mod === M.plating) {
+      p.max += 25;
+      p.hp += 25;
+    }
     p.pickup = { mod: item.mod, life: 120 };
     return false;
   });

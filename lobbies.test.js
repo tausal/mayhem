@@ -4,6 +4,7 @@ const { spawn } = require("node:child_process");
 const WebSocket = require("ws");
 const Standings = require("./standings");
 const { Room } = require("./room");
+const { M } = require("./arsenal");
 
 function room(id = 1) {
   let serial = 100 * id;
@@ -179,7 +180,7 @@ function match(...names) {
 test("a pilot who drops mid-match keeps their ship and can take it back", () => {
   const r = match("Ana", "Ben", "Cy");
   const ben = r.players[1];
-  ben.mods[8] = 1;
+  ben.mods[M.laser] = 1;
   r.disconnect(2);
   assert.ok(ben.offline);
   assert.equal(r.players.length, 3);
@@ -187,7 +188,7 @@ test("a pilot who drops mid-match keeps their ship and can take it back", () => 
   assert.equal(r.resume(browser(9)), undefined, "other browsers can't claim it");
   assert.equal(r.resume(browser(2)), 2);
   assert.ok(!ben.offline);
-  assert.equal(ben.mods[8], 1, "upgrades survive the reconnect");
+  assert.equal(ben.mods[M.laser], 1, "upgrades survive the reconnect");
   assert.equal(r.resume(browser(2)), undefined, "only offline ships resume");
 });
 

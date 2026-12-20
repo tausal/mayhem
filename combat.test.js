@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { upgrades, permanent, deal, grant } = require("./arsenal");
+const { upgrades, permanent, deal, grant, M } = require("./arsenal");
 const Combat = require("./combat");
 
 function fixture() {
@@ -34,13 +34,34 @@ test("five distinct offers exclude owned upgrades, even with stale picks", () =>
     grant(p, i);
     grant(p, i);
     assert.equal(p.mods[i], 1);
+    assert.ok(!(p.mods[M.ricochet] && p.mods[M.split]), "never both");
   }
-  assert.ok(p.mods.slice(0, permanent).every(Boolean));
+  // Every permanent upgrade except one of the Ricochet/Split pair.
+  const owned = p.mods.slice(0, permanent).filter(Boolean).length;
+  assert.equal(owned, permanent - 1);
+});
+
+test("Ricochet and Split shot are never offered or granted together", () => {
+  for (const [held, other] of [
+    [M.ricochet, M.split],
+    [M.split, M.ricochet],
+  ])
+    for (let n = 0; n < 30; n++) {
+      const { p } = fixture();
+      p.mods[held] = 1;
+      p.options = deal(p.mods);
+      assert.ok(!p.options.includes(other));
+      // Even a forged pick of the other one is refused.
+      p.options = [other];
+      grant(p, other);
+      assert.equal(p.mods[other], 0);
+    }
 });
 
 test("locked slots and missile cannot be activated", () => {
   const { act, p, shots } = fixture();
   for (const slot of [2, 3, 4]) act("equip", { slot });
+  assert.equal(p.slot, 1, "slot 4 no longer exists");
   act("missile");
   assert.equal(p.slot, 1);
   assert.equal(shots.length, 0);
@@ -48,7 +69,7 @@ test("locked slots and missile cannot be activated", () => {
 
 test("laser waits for click two, pierces walls, then locks for 15 seconds", () => {
   const { p, q, act, combat, kos } = fixture();
-  p.mods[8] = 1;
+  p.mods[M.laser] = 1;
   act("equip", { slot: 2 });
   act("click", { a: 1 });
   assert.equal(q.hp, 100);
@@ -71,38 +92,9 @@ test("laser waits for click two, pierces walls, then locks for 15 seconds", () =
   assert.deepEqual(kos, [p.id]);
 });
 
-test("barricades must touch permanent cover, avoid ships, expire and consume stock", () => {
-  const { p, q, act, combat } = fixture();
-  p.mods[11] = 1;
-  act("equip", { slot: 4 });
-  const place = (x, y) => act("click", { x, y });
-  place(500, 300);
-  assert.equal(p.stock, 3);
-  q.x = 191;
-  place(191, 160);
-  assert.equal(p.stock, 3);
-  q.x = 915;
-  place(191, 160);
-  assert.equal(p.stock, 2);
-  assert.ok(combat.solid(191, 160, 5));
-  assert.ok(combat.solid(191, 160, 16));
-  place(143, 160);
-  assert.equal(p.stock, 2);
-  place(299, 160);
-  place(191, 415);
-  place(299, 415);
-  assert.equal(combat.blocks.length, 3);
-  assert.equal(p.stock, 0);
-  for (let i = 0; i < 600; i++) combat.step();
-  assert.equal(combat.blocks.length, 0);
-  assert.equal(combat.solid(191, 160, 16), false);
-  combat.reset(p);
-  assert.equal(p.stock, 3);
-});
-
 test("impact splash hits multiple opponents and credits each KO once", () => {
   const { combat, p, q, players, shots, kos, act } = fixture();
-  p.mods[9] = 1;
+  p.mods[M.cannon] = 1;
   act("equip", { slot: 3 });
   q.x = 180;
   q.hp = 5;
@@ -117,7 +109,7 @@ test("impact splash hits multiple opponents and credits each KO once", () => {
 
 test("seeker turns, respects cooldown and detonates at the fuse limit", () => {
   const { combat, p, q, players, shots, act } = fixture();
-  p.mods[10] = 1;
+  p.mods[M.seeker] = 1;
   q.y = 300;
   act("missile");
   act("missile");
@@ -134,8 +126,8 @@ test("seeker turns, respects cooldown and detonates at the fuse limit", () => {
 
 test("one-round shield absorbs exactly one hit and leech heals only on damage", () => {
   const { p, q, combat, players } = fixture();
-  q.mods[14] = 1;
-  p.mods[15] = 1;
+  q.mods[M.forceField] = 1;
+  p.mods[M.leech] = 1;
   p.max = 100;
   p.hp = 98;
   combat.reset(q);

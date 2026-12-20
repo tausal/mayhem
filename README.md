@@ -59,6 +59,12 @@ Fly over a green crate to pick up its labeled upgrade for the rest of the round.
 - **Force field** absorbs one hit.
 - **Leech** restores five hull per damaging hit.
 - **Storm suit** halves red zone damage.
+- **Afterburner** makes you move 25% faster.
+- **Coolant** makes your blaster heat up half as fast.
+- **Quick charge** recharges the laser, cannon, seeker and dash 40% faster.
+- **Plating** adds 25 hull on top of your maximum.
+
+These can also show up as upgrade cards between rounds and as underdog bonuses.
 
 ### Tablets and phones
 
@@ -68,18 +74,20 @@ Open the host address in a browser on the same network. Touch controls appear au
 - Drag the right stick to aim and fire the blaster, or hold a target on the arena. Both sticks work together.
 - Use the buttons below the arena for unlocked gear, Dash and Seeker. The missile launches in your aim direction and homes in on an opponent.
 - With Laser selected, drag the right stick to line up a shot. Lift, then touch and release it again to fire. You can also tap the arena twice or use Cancel aim.
-- With Cannon selected, drag the right stick and release to shoot, or tap a target directly. With Blocks selected, tap beside a permanent wall.
+- With Cannon selected, drag the right stick and release to shoot, or tap a target directly.
 
 ### Loadout
 
 - **1 · Blaster** is always available. Hold left click to fire. Heavy shot, Rapid fire, Ricochet, Split shot and Mega shot modify this weapon.
+  - **Heat:** every shot heats the blaster, shown as an orange bar under your ship. Holding the trigger overheats it after roughly 2–3 seconds (about ten volleys), and it locks for about a second while it cools. Short bursts never overheat.
+  - **Ricochet** bolts bounce once. After the bounce they deal 60% damage and fade within two thirds of a second.
+  - **Ricochet and Split shot** can't be held together. Once you have one, the other is no longer offered.
 - **2 · Laser** unlocks a piercing shot. Click once to show a targeting line visible to everyone. Move your mouse to aim, then click again to fire through all walls and ships for 55 damage. Right click or Escape cancels aim. A shot recharges in 15 seconds.
 - **3 · Blast cannon** fires an explosive shell per click. It bursts on contact or after 2.5 seconds, dealing more damage near the center. Reload takes 1.5 seconds.
-- **4 · Barricade** previews a block at the cursor. Click when green to attach it to permanent cover. Three blocks per round, each lasting ten seconds. Blocks stop ships and projectiles. Expiration does not refund a block.
-- **Q · Seeker** launches toward the cursor and turns toward the nearest opponent. It steers around walls and barricades, including newly placed blocks. It explodes on impact or after three seconds, deals up to 52 damage and recharges in eight seconds.
+- **Q · Seeker** launches toward the cursor and turns toward the nearest opponent. It steers around walls. It explodes on impact or after three seconds, deals up to 52 damage and recharges in eight seconds. Opponents can shoot it down: a blaster bolt, cannon shell, laser beam or their own seeker destroys it on contact without an explosion. Your own shots pass through your seeker.
 - **Space · Dash** bursts along your movement direction or aim every 2.5 seconds once unlocked.
 
-New weapons and the builder equip automatically when chosen. Switch back to the blaster with 1 while other weapons recharge. The bar below the arena shows unlocked controls and cooldowns.
+New weapons equip automatically when chosen. Switch back to the blaster with 1 while other weapons recharge. The bar below the arena shows unlocked controls and cooldowns.
 
 ## Source
 

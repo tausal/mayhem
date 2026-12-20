@@ -1,5 +1,5 @@
 const { blocked, spawn } = require("./maps");
-const { permanent, deal, grant } = require("./arsenal");
+const { permanent, roundBonuses, deal, grant } = require("./arsenal");
 
 const roundTicks = 60 * 60;
 const closingTicks = 15 * 60;
@@ -10,7 +10,6 @@ function zoneRadius(remaining) {
 
 // Pilots this many round wins behind the leader get a free round bonus.
 const underdogGap = 2;
-const roundBonuses = [12, 13, 14, 15, 16];
 
 function distribute(players, random) {
   const score = (p) => p.score ?? 0;

@@ -4,7 +4,7 @@ const Combat = require("./combat");
 const Standings = require("./standings");
 const { Room, choices, randomArena } = require("./room");
 const { distribute, scatter, underdogGap } = require("./round");
-const { upgrades } = require("./arsenal");
+const { upgrades, M, permanent } = require("./arsenal");
 const { maps } = require("./maps");
 
 const board = { knockout() {} };
@@ -113,7 +113,7 @@ test("pilots two rounds behind get a round bonus that never blocks a pick", () =
     const [leader, close, trailing] = players;
     assert.equal(leader.underdog, null);
     assert.equal(close.underdog, null, "one round behind is not enough");
-    assert.ok(trailing.underdog >= 12, "two behind earns a bonus");
+    assert.ok(trailing.underdog >= permanent, "two behind earns a bonus");
     assert.equal(trailing.mods[trailing.underdog], 1);
     assert.ok(!trailing.options.includes(trailing.underdog));
   }
@@ -141,4 +141,228 @@ test("a random arena is drawn per match, or every round with rotation", () => {
   r.phase = "lobby";
   r.handle(1, { type: "map", index: 99 });
   assert.equal(r.selected, randomArena, "unknown maps are ignored");
+});
+
+// Shooting down seekers
+function bolt(id, x, y, vx, vy = 0) {
+  return { id, x, y, vx, vy, r: 5, b: 0, life: 150, d: 22 };
+}
+function seekerAt(arena, owner, x, y, a = 0) {
+  const shots = [];
+  arena.launch(owner, a, "seeker", shots);
+  Object.assign(shots[0], { x, y });
+  return shots[0];
+}
+
+test("another pilot's bolt shoots down a seeker and is spent", () => {
+  const arena = new Combat(0, board);
+  const a = pilot(1, 100, 100),
+    b = pilot(2, 900, 500);
+  const s = seekerAt(arena, a, 500, 300);
+  const shot = bolt(2, 510, 302, -9);
+  const left = arena.intercept([s, shot], [a, b]);
+  assert.deepEqual(left, []);
+  assert.deepEqual(arena.events.at(-1), {
+    kind: "downed",
+    id: 1,
+    by: 2,
+    x: 500,
+    y: 300,
+  });
+  assert.equal(arena.effects.at(-1).kind, "pop");
+  assert.equal(b.hp, 100, "a downed seeker does no damage");
+});
+
+test("a pilot's own shots pass through their own seeker", () => {
+  const arena = new Combat(0, board);
+  const a = pilot(1, 100, 100);
+  const s = seekerAt(arena, a, 500, 300);
+  const left = arena.intercept([s, bolt(1, 500, 300, 9)], [a]);
+  assert.equal(left.length, 2);
+  assert.equal(arena.events.length, 0);
+});
+
+test("fast head-on bolts can't skip past a seeker between ticks", () => {
+  const arena = new Combat(0, board);
+  const a = pilot(1, 100, 100);
+  // Seeker flying right at 5, bolt flying left at 12; after this step they
+  // have already swapped sides by 30 units, far beyond the hit reach.
+  const s = seekerAt(arena, a, 500, 300);
+  const shot = bolt(2, 485, 300, -12);
+  assert.equal(arena.intercept([s, shot], [a]).length, 0);
+  // A bolt that never came close is left alone.
+  const far = bolt(2, 485, 340, -12);
+  const again = seekerAt(arena, a, 500, 300);
+  assert.equal(arena.intercept([again, far], [a]).length, 2);
+});
+
+test("cannon shells burst on seekers and rival seekers destroy each other", () => {
+  const arena = new Combat(0, board);
+  const a = pilot(1, 100, 100),
+    b = pilot(2, 520, 300);
+  const s = seekerAt(arena, a, 500, 300);
+  const shells = [];
+  arena.launch(b, Math.PI, "shell", shells);
+  Object.assign(shells[0], { x: 505, y: 300 });
+  assert.equal(arena.intercept([s, shells[0]], [a, b]).length, 0);
+  assert.ok(arena.events.some((e) => e.kind === "boom"), "the shell explodes");
+
+  const mine = seekerAt(arena, a, 300, 300, 0);
+  const theirs = seekerAt(arena, b, 310, 300, Math.PI);
+  assert.equal(arena.intercept([mine, theirs], [a, b]).length, 0);
+  const downed = arena.events.filter((e) => e.kind === "downed");
+  assert.deepEqual(downed.slice(-2).map((e) => e.id).sort(), [1, 2]);
+});
+
+test("a laser burns through enemy seekers on its line but not its own", () => {
+  const arena = new Combat(0, board);
+  const a = pilot(1, 100, 300),
+    b = pilot(2, 900, 100);
+  a.mods[M.laser] = 1;
+  a.slot = 2;
+  const theirs = seekerAt(arena, b, 400, 305);
+  const own = seekerAt(arena, a, 600, 300);
+  const offLine = seekerAt(arena, b, 400, 380);
+  const shots = [theirs, own, offLine];
+  arena.action(a, { type: "click", a: 0 }, [a, b], shots);
+  arena.action(a, { type: "click", a: 0 }, [a, b], shots);
+  assert.ok(theirs.gone);
+  assert.ok(!own.gone);
+  assert.ok(!offLine.gone);
+  // A downed seeker is dropped on the next step without exploding.
+  assert.equal(arena.advance(theirs, [a, b]), false);
+  assert.ok(!arena.events.some((e) => e.kind === "boom"));
+});
+
+test("seekers are shot down during a real match tick", () => {
+  let serial = 100;
+  const r = new Room(1, "Test", new Standings(), () => ++serial);
+  r.add(1, "Ana", 0);
+  r.add(2, "Ben", 1);
+  r.startMatch();
+  for (let i = 0; i < 150; i++) r.tick();
+  const [ana, ben] = r.players;
+  Object.assign(ana, { x: 300, y: 300 });
+  Object.assign(ben, { x: 700, y: 300 });
+  ana.mods[M.seeker] = 1;
+  r.handle(1, { type: "missile", a: 0 });
+  assert.equal(r.shots.length, 1);
+  r.shots.push(bolt(2, 340, 300, -9));
+  // They close 14 units per tick and meet within a few ticks.
+  for (let i = 0; i < 4 && r.shots.length; i++) r.tick();
+  assert.equal(r.shots.length, 0);
+  assert.equal(ben.hp, ben.max, "nothing exploded");
+  assert.ok(r.snapshot().events.some((e) => e.kind === "downed" && e.by === 2));
+});
+
+// Blaster heat, ricochet falloff and the new round bonuses
+const { heat } = require("./room");
+const { roundBonuses } = require("./arsenal");
+const collectLoot = require("./loot").collectLoot;
+
+function fighting() {
+  let serial = 100;
+  const r = new Room(1, "Test", new Standings(), () => ++serial);
+  r.add(1, "Ana", 0);
+  r.add(2, "Ben", 1);
+  r.handle(1, { type: "settings", mines: 0 });
+  r.startMatch();
+  for (let i = 0; i < 150; i++) r.tick();
+  const [ana, ben] = r.players;
+  // Park Ben out of the line of fire so the round keeps going.
+  Object.assign(ana, { x: 150, y: 300 });
+  Object.assign(ben, { x: 850, y: 80 });
+  r.combat.loot = [];
+  return { r, ana, ben };
+}
+// Holds the trigger and returns how many volleys fired before overheating.
+function holdTrigger(r, p, ticks) {
+  p.input = { x: 0, y: 0, a: Math.PI, fire: true, expires: Infinity };
+  let volleys = 0,
+    lockedAt = null;
+  for (let t = 0; t < ticks; t++) {
+    const before = p.cd;
+    r.tick();
+    if (p.cd > before) volleys++;
+    if (p.overheated && lockedAt === null) lockedAt = t;
+  }
+  return { volleys, lockedAt };
+}
+
+test("holding the trigger overheats the blaster for a moment", () => {
+  const { r, ana } = fighting();
+  const { volleys, lockedAt } = holdTrigger(r, ana, 600);
+  assert.ok(lockedAt !== null, "continuous fire overheats");
+  assert.ok(lockedAt > 120 && lockedAt < 200, "after about 2-3 seconds: " + lockedAt);
+  const first = holdTrigger(r, ana, 0);
+  // While locked, holding the trigger fires nothing.
+  ana.overheated = true;
+  ana.heat = heat.limit;
+  const locked = holdTrigger(r, ana, 60);
+  assert.equal(locked.volleys, 0);
+  // It cools back to the resume point in about a second and a quarter.
+  let wait = 0;
+  ana.input = {};
+  while (ana.overheated && wait < 300) r.tick(), wait++;
+  assert.ok(wait > 0 && wait < 60, "unlocks after cooling: " + wait);
+  assert.ok(volleys >= 8, "a full burst is still about ten volleys: " + volleys);
+  assert.equal(first.volleys, 0);
+  const events = r.snapshot().events.filter((e) => e.kind === "overheat");
+  assert.ok(events.length >= 1);
+});
+
+test("short bursts never overheat and Coolant halves the heat", () => {
+  const { r, ana } = fighting();
+  // Fire for half a second, rest for a second, repeat.
+  for (let burst = 0; burst < 6; burst++) {
+    holdTrigger(r, ana, 30);
+    ana.input = {};
+    for (let i = 0; i < 60; i++) r.tick();
+  }
+  assert.ok(!ana.overheated);
+  ana.heat = 0;
+  ana.mods[M.coolant] = 1;
+  ana.cd = 0;
+  holdTrigger(r, ana, 1);
+  // Cooling runs before the shot within a tick, so one shot from cold is
+  // exactly half the usual heat.
+  assert.equal(ana.heat, heat.shot / 2);
+});
+
+test("a ricochet bolt hits softer and fades soon after it bounces", () => {
+  const arena = new Combat(0, board);
+  const shot = { id: 1, x: 205, y: 150, vx: 9, vy: 0, r: 5, b: 1, life: 150, d: 22 };
+  // Overdrive has a wall starting at x = 215 on this line.
+  arena.advance(shot, []);
+  assert.ok(shot.bounced);
+  assert.equal(shot.vx, -9);
+  assert.equal(shot.d, 13);
+  assert.ok(shot.life <= 40);
+  let alive = 0;
+  while (arena.advance(shot, [])) alive++;
+  assert.ok(alive < 40, "gone within two thirds of a second");
+});
+
+test("new round bonuses: Afterburner, Quick charge and Plating", () => {
+  const { r, ana, ben } = fighting();
+  assert.ok(roundBonuses.includes(M.afterburner));
+  assert.ok(roundBonuses.includes(M.plating));
+  // Afterburner: same input, 25% more top speed.
+  ana.input = { x: 1, y: 0, a: 0, expires: Infinity };
+  for (let i = 0; i < 30; i++) r.tick();
+  const normal = ana.vx;
+  ana.mods[M.afterburner] = 1;
+  for (let i = 0; i < 30; i++) r.tick();
+  assert.ok(Math.abs(ana.vx / normal - 1.25) < 0.01);
+  // Quick charge: abilities recharge 40% faster.
+  ana.missile = ben.missile = 140;
+  ana.mods[M.quickCharge] = 1;
+  for (let i = 0; i < 50; i++) r.tick();
+  assert.ok(Math.abs(ana.missile - 70) < 1e-6);
+  assert.equal(ben.missile, 90);
+  // Plating from a crate raises hull above the normal maximum.
+  r.combat.loot = [{ x: ben.x, y: ben.y, mod: M.plating }];
+  collectLoot(r.combat, r.players);
+  assert.equal(ben.max, 125);
+  assert.equal(ben.hp, Math.min(100, ben.hp - 25) + 25);
 });

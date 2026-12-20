@@ -1,5 +1,5 @@
 // One lobby and its match. The server keeps any number of these side by side.
-const { upgrades, grant } = require("./arsenal");
+const { upgrades, grant, M } = require("./arsenal");
 const { zoneRadius, closingTicks, distribute, scatter } = require("./round");
 const { dropLoot, collectLoot } = require("./loot");
 const steer = require("./movement");
@@ -16,6 +16,16 @@ const choices = {
 };
 // The lobby's map picker uses this index for a random arena.
 const randomArena = -1;
+// Blaster heat: every trigger pull adds heat and it bleeds off each tick.
+// At the limit the blaster locks until it cools back down to resume.
+const heat = {
+  shot: 16,
+  split: 20,
+  cool: 0.35,
+  lockedCool: 0.8,
+  limit: 100,
+  resume: 40,
+};
 // Seconds a dropped pilot's ship waits mid-match for them to reconnect.
 const graceTicks = 60 * 60;
 const botNames = ["Nova", "Orbit", "Bolt", "Jinx", "Flare", "Echo", "Blitz", "Flux"];
@@ -239,7 +249,7 @@ class Room {
     this.players.forEach((p, i) => {
       this.combat.reset(p);
       const [x, y] = starts[i],
-        max = 100 + 30 * p.mods[0];
+        max = 100 + 30 * p.mods[M.armor] + 25 * p.mods[M.plating];
       Object.assign(p, {
         x,
         y,
@@ -256,7 +266,7 @@ class Room {
 
   move(p) {
     const { players, shots, combat, ring, ticks } = this;
-    const [, speed, damage, rapid, bounce, multi, size, canDash] = p.mods;
+    const has = (name) => p.mods[M[name]];
     if (p.input.expires < this.frame) p.input = {};
     let { x = 0, y = 0, a = p.a, fire, dash } = p.input;
     if (p.bot) {
@@ -276,9 +286,11 @@ class Room {
       dash = Math.random() < 0.003;
     }
     p.a = a;
-    if (p.dash > 0) p.dash--;
+    // Quick charge speeds every ability recharge, including dash.
+    const recharge = has("quickCharge") ? 1.4 : 1;
+    if (p.dash > 0) p.dash = Math.max(0, p.dash - recharge);
     if (p.flash > 0) p.flash--;
-    if (canDash && dash && !p.dash) {
+    if (has("dash") && dash && !p.dash) {
       p.dash = 150;
       p.burst = 8;
     }
@@ -286,43 +298,43 @@ class Room {
       x = Math.cos(a);
       y = Math.sin(a);
     }
-    steer(p, x, y, (3.6 + 0.52 * speed) * (p.bot ? 0.82 : 1), (u, v, r) =>
-      combat.solid(u, v, r),
-    );
+    const pace =
+      (3.6 + 0.52 * has("thrusters")) *
+      (has("afterburner") ? 1.25 : 1) *
+      (p.bot ? 0.82 : 1);
+    steer(p, x, y, pace, (u, v, r) => combat.solid(u, v, r));
     if (ring && Math.hypot(p.x - 500, p.y - 300) > ring) {
-      p.hp -= p.mods[16] ? 0.325 : 0.65;
+      p.hp -= has("stormSuit") ? 0.325 : 0.65;
       if (p.hp <= 0)
         combat.events.push({ kind: "ko", id: p.id, by: null, cause: "zone" });
     }
-    if (p.hp > 0 && p.mods[12] && ticks % 600 === 0)
+    if (p.hp > 0 && has("repair") && ticks % 600 === 0)
       p.hp = Math.min(p.max, p.hp + 15);
     if (p.cd > 0) p.cd--;
-    for (const key of ["laser", "blast", "missile"]) if (p[key] > 0) p[key]--;
+    for (const key of ["laser", "blast", "missile"])
+      if (p[key] > 0) p[key] = Math.max(0, p[key] - recharge);
+    p.heat = Math.max(0, p.heat - (p.overheated ? heat.lockedCool : heat.cool));
+    if (p.overheated && p.heat <= heat.resume) p.overheated = false;
     if (p.hp <= 0) return;
     if (p.bot) {
-      if (p.mods[10] && !p.missile && fire)
+      if (has("seeker") && !p.missile && fire)
         combat.action(p, { type: "missile", a }, players, shots);
-      p.slot = p.mods[8] && !p.laser ? 2 : p.mods[9] && !p.blast ? 3 : 1;
+      p.slot = has("laser") && !p.laser ? 2 : has("cannon") && !p.blast ? 3 : 1;
       if (p.slot !== 1 && fire)
         combat.action(p, { type: "click", a }, players, shots);
-      if (p.mods[11] && p.stock && Math.random() < 0.01) {
-        const [x, y, w, h] = choose(maps[this.arenaIndex].walls);
-        const slot = p.slot;
-        p.slot = 4;
-        combat.action(
-          p,
-          { type: "click", a, x: x + w / 2, y: y + h + 24 },
-          players,
-          shots,
-        );
-        p.slot = slot;
-      }
     }
-    if (p.slot === 1 && fire && p.cd <= 0) {
-      p.cd = Math.ceil(17 / (1 + rapid * 0.3));
+    if (p.slot === 1 && fire && p.cd <= 0 && !p.overheated) {
+      p.cd = Math.ceil(17 / (1 + has("rapid") * 0.3));
+      const multi = has("split");
+      p.heat += (multi ? heat.split : heat.shot) * (has("coolant") ? 0.5 : 1);
+      if (p.heat >= heat.limit) {
+        p.heat = heat.limit;
+        p.overheated = true;
+        combat.events.push({ kind: "overheat", id: p.id, x: p.x, y: p.y });
+      }
       for (let i = -multi; i <= multi; i++) {
         const angle = a + i * 0.19;
-        const velocity = p.mods[13] ? 12.15 : 9;
+        const velocity = has("fastBolts") ? 12.15 : 9;
         shots.push({
           x: p.x,
           y: p.y,
@@ -330,10 +342,10 @@ class Room {
           vy: velocity * Math.sin(angle),
           id: p.id,
           c: p.c,
-          r: 5 + size * 2,
-          b: bounce,
+          r: 5 + has("mega") * 2,
+          b: has("ricochet"),
           life: 150,
-          d: 22 + 7 * damage,
+          d: 22 + 7 * has("heavy"),
         });
       }
     }
@@ -386,7 +398,10 @@ class Room {
     if (elapsed % 900 === 0 && elapsed && this.ticks > closingTicks)
       dropLoot(combat, players);
     collectLoot(combat, players);
-    this.shots = this.shots.filter((s) => combat.advance(s, players));
+    this.shots = combat.intercept(
+      this.shots.filter((s) => combat.advance(s, players)),
+      players,
+    );
     const alive = players.filter((p) => p.hp > 0).sort((a, b) => b.hp - a.hp);
     if (alive.length <= 1 || this.ticks <= 0) {
       this.phase = "result";
@@ -415,7 +430,6 @@ class Room {
       randomUpgrades: this.randomUpgrades,
       mines: this.combat.mines,
       loot: this.combat.loot,
-      blocks: this.combat.blocks,
       effects: this.combat.effects,
       round: this.round,
       ticks: this.ticks,
@@ -450,4 +464,4 @@ class Room {
   }
 }
 
-module.exports = { Room, capacity, choices, randomArena, graceTicks };
+module.exports = { Room, capacity, choices, randomArena, graceTicks, heat };

@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { zoneRadius, roundTicks, scatter, distribute } = require("./round");
 const { maps, blocked, spawn } = require("./maps");
-const { upgrades, placement } = require("./arsenal");
+const { upgrades, M } = require("./arsenal");
 const Combat = require("./combat");
 
 test("red zone starts at 45 seconds and closes over the final 15", () => {
@@ -19,12 +19,12 @@ test("both modes respect owned upgrades, clear temporary bonuses and handle bots
     mods: Array(upgrades.length).fill(0),
   }));
   const p = players[0];
-  p.mods[0] = 1;
-  p.mods[12] = 1;
+  p.mods[M.armor] = 1;
+  p.mods[M.repair] = 1;
   distribute(players, false);
   assert.equal(p.options.length, 5);
   assert.ok(!p.options.includes(0));
-  assert.equal(p.mods[12], 0);
+  assert.equal(p.mods[M.repair], 0);
   assert.equal(players[1].options, null);
   distribute(players, true);
   for (const q of players) {
@@ -82,7 +82,7 @@ test("mines ignore contact, warn for half a second and credit the shooter once",
 test("a laser arms only mines on the forward ray and only on the second click", () => {
   const c = new Combat(0, {}),
     p = { x: 150, y: 300, id: 1, hp: 100, slot: 2, mods: [] };
-  p.mods[8] = 1;
+  p.mods[M.laser] = 1;
   c.mines = [100, 300, 500].map((x) => ({ x, y: 300, fuse: 0 }));
   const click = () => c.action(p, { type: "click", a: 0 }, [p], []);
   click();
@@ -91,14 +91,5 @@ test("a laser arms only mines on the forward ray and only on the second click", 
   assert.deepEqual(
     c.mines.map((m) => m.fuse),
     [0, 30, 30],
-  );
-});
-
-test("a barricade cannot conceal a mine", () => {
-  const wall = [[100, 100, 100, 100]];
-  assert.ok(placement(224, 150, wall, [], []));
-  assert.equal(
-    placement(224, 150, wall, [], [], [{ x: 230, y: 150 }]),
-    undefined,
   );
 });

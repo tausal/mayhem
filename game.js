@@ -1,5 +1,7 @@
 const $ = (id) => document.getElementById(id);
-const { upgrades, placement, size } = Arsenal;
+const { upgrades, M, permanent } = Arsenal;
+// Abilities show "Touch" instead of a key on touch screens.
+const isAbility = (i) => i >= M.dash && i < permanent;
 let stickX = 0,
   stickY = 0,
   stickAngle = null,
@@ -189,7 +191,7 @@ function spectator() {
     x: 500,
     y: 300,
     slot: 1,
-    stock: 0,
+    heat: 0,
     mods: upgrades.map(() => 0),
     options: null,
     reward: null,
@@ -540,7 +542,7 @@ onkeydown = (e) => {
   if (state.phase === "lobby") return;
   if (e.code === "Space") e.preventDefault();
   if (!e.repeat && state.phase === "fight") {
-    if (/^Digit[1-4]$/.test(e.code)) {
+    if (/^Digit[1-3]$/.test(e.code)) {
       fire = false;
       fireUntil = 0;
       send("equip", { slot: Number(e.code.at(-1)) });
@@ -651,10 +653,16 @@ function draw() {
   const reload = (t) => (t ? " · " + (t / 60).toFixed(1) + "s" : "");
   const gear = [
     "",
-    me.spectator ? "" : "1 Blaster",
-    me.mods[8] ? "2 Laser" + reload(me.laser) : "",
-    me.mods[9] ? "3 Cannon" + reload(me.blast) : "",
-    me.mods[11] ? "4 Blocks · " + me.stock : "",
+    me.spectator
+      ? ""
+      : "1 Blaster" +
+        (me.overheated
+          ? " · Overheated"
+          : me.heat >= 1
+            ? " · Heat " + Math.round(me.heat) + "%"
+            : ""),
+    me.mods[M.laser] ? "2 Laser" + reload(me.laser) : "",
+    me.mods[M.cannon] ? "3 Cannon" + reload(me.blast) : "",
   ];
   const hints = [
     "",
@@ -665,7 +673,6 @@ function draw() {
         ? "Click to fire · Right click to cancel"
         : "Click to aim · Click again to fire",
     "Click to fire",
-    "Click beside a permanent wall",
   ];
   if (!touchMode)
     $("stats").replaceChildren(
@@ -676,11 +683,11 @@ function draw() {
             ? "Hull " + Math.ceil(me.hp) + " / " + me.max
             : "Spectating",
         ...gear,
-        me.mods[10] ? "Q Seeker" + reload(me.missile) : "",
-        me.mods[7] ? "Space Dash" + reload(me.dash) : "",
+        me.mods[M.seeker] ? "Q Seeker" + reload(me.missile) : "",
+        me.mods[M.dash] ? "Space Dash" + reload(me.dash) : "",
         hints[me.slot] ||
           me.mods
-            .map((v, i) => (v && (i < 7 || i >= 12) ? upgrades[i][0] : ""))
+            .map((v, i) => (v && !isAbility(i) ? upgrades[i][0] : ""))
             .filter(Boolean)
             .join(" · "),
       ]
@@ -727,7 +734,7 @@ function draw() {
     label.textContent = title;
     const hint = document.createElement("small");
     hint.textContent =
-      (touchMode && me.reward >= 7 && me.reward < 12 ? "Touch" : key) +
+      (touchMode && isAbility(me.reward) ? "Touch" : key) +
       " · Next round in " +
       seconds +
       "s";
@@ -761,7 +768,7 @@ function draw() {
       const b = document.createElement("button");
       b.innerHTML =
         "<small>" +
-        (touchMode && i >= 7 && i < 12 ? "Touch" : upgrades[i][2]) +
+        (touchMode && isAbility(i) ? "Touch" : upgrades[i][2]) +
         "</small><strong>" +
         upgrades[i][0] +
         "</strong>" +
@@ -915,7 +922,16 @@ function paintScene(dt, now) {
       const x = Math.max(52, Math.min(948, p.x)),
         y = p.y < 45 ? p.y + 35 : p.y - 28;
       box(x - 22, y, 44, 4, "#474362");
-      box(x - 22, y, (44 * p.hp) / p.max, 4, palette[p.c]);
+      box(x - 22, y, (44 * Math.max(0, p.hp)) / p.max, 4, palette[p.c]);
+      // Your own blaster heat sits just under your health bar.
+      if (p.id === id && p.heat >= 1)
+        box(
+          x - 22,
+          y + 6,
+          (44 * p.heat) / 100,
+          3,
+          p.overheated ? "#ff4d5e" : "#ffb347",
+        );
       g.textAlign = "center";
       g.font = "14px Space";
       g.fillStyle = "white";
@@ -945,29 +961,6 @@ function drawAbilities(walls, players) {
     g.stroke();
   };
   g.save();
-  for (const b of state.blocks) {
-    const c = palette[b.c];
-    box(b.x, b.y, size, size, c);
-    box(b.x + 3, b.y + 3, size - 6, size - 6, "#14172c");
-    for (let i = 0; i < 4; i++)
-      box(b.x + 7, b.y + 7 + i * 9, size - 14, 4, c + "88");
-    box(b.x, b.y + size - 4, (size * b.life) / 600, 4, "white");
-  }
-  if (me.slot === 4 && me.stock && me.hp > 0 && state.phase === "fight") {
-    const b = placement(mouse.x, mouse.y, walls, state.blocks, state.players, [
-      ...state.mines,
-      ...state.loot,
-    ]);
-    if (b) {
-      box(b.x, b.y, size, size, "#52ffbc66");
-      g.strokeStyle = "#52ffbc";
-      g.lineWidth = 2;
-      g.strokeRect(b.x, b.y, size, size);
-    } else {
-      g.strokeStyle = "#ff6988";
-      g.strokeRect(mouse.x - size / 2, mouse.y - size / 2, size, size);
-    }
-  }
   g.setLineDash([9, 6]);
   for (const p of players)
     if (p.aiming && p.hp > 0) {
@@ -980,6 +973,19 @@ function drawAbilities(walls, players) {
       beam(e.x, e.y, e.a, palette[e.c] + "55", 24);
       beam(e.x, e.y, e.a, palette[e.c], 10);
       beam(e.x, e.y, e.a, "white", 4);
+    } else if (e.kind === "pop") {
+      // A downed seeker: a quick ring and four sparks, no blast.
+      const grow = 1 - e.life / 14;
+      g.strokeStyle = "#ffe888";
+      g.lineWidth = 3;
+      g.beginPath();
+      g.arc(e.x, e.y, 6 + 22 * grow, 0, Math.PI * 2);
+      g.stroke();
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2 + Math.PI / 4,
+          r = 8 + 26 * grow;
+        box(e.x + Math.cos(a) * r - 2, e.y + Math.sin(a) * r - 2, 4, 4, palette[e.c]);
+      }
     } else {
       g.fillStyle = "#ff7a4466";
       g.strokeStyle = "#ffdf72";

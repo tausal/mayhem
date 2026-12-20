@@ -1,11 +1,9 @@
-const { size } = require("./arsenal");
 const distance = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
 
-// Visibility graph around obstacle corners. Rebuild only when cover changes.
+// Visibility graph around wall corners, built once per arena.
 class Navigation {
-  constructor(walls, blocks) {
-    const rectangles = walls.concat(blocks.map((b) => [b.x, b.y, size, size]));
-    this.blocks = blocks.slice();
+  constructor(walls) {
+    const rectangles = walls;
     this.rects = rectangles.map(([x, y, w, h]) => [
       x - 8,
       y - 8,

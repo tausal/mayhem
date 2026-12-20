@@ -1,4 +1,4 @@
-const { laserSeconds, placement, slots, covers } = require("./arsenal");
+const { laserSeconds, slots, M } = require("./arsenal");
 const { maps, blocked } = require("./maps");
 
 const Navigation = require("./navigation");
@@ -6,10 +6,15 @@ const Navigation = require("./navigation");
 // Seeker tuning: peak blast damage and recharge in 60 Hz ticks (8 seconds).
 const seekerDamage = 52;
 const seekerRecharge = 8 * 60;
+// Gap added to the two radii so a seeker is a fair target to hit.
+const interceptMargin = 4;
+// A ricochet bolt hits softer after its bounce and fades out quickly, so
+// spraying bounces across the arena stops being a free kill.
+const bounceDamage = 0.6;
+const bounceLife = 40;
 class Combat {
   loot = [];
   mines = [];
-  blocks = [];
   effects = [];
   // Hits, blocks, knockouts and explosions since the last snapshot, so
   // clients can show damage numbers, a kill feed and screen shake.
@@ -21,12 +26,13 @@ class Combat {
   reset(p) {
     Object.assign(p, {
       pickup: null,
-      shield: !!p.mods[14],
+      shield: !!p.mods[M.forceField],
       laser: 0,
       blast: 0,
       missile: 0,
       aiming: false,
-      stock: 3,
+      heat: 0,
+      overheated: false,
       input: {},
       dash: 0,
       burst: 0,
@@ -34,13 +40,9 @@ class Combat {
     });
   }
   solid(x, y, r) {
-    return (
-      blocked(this.index, x, y, r) ||
-      this.blocks.some((b) => covers(b, x, y, r))
-    );
+    return blocked(this.index, x, y, r);
   }
   step() {
-    this.blocks = this.blocks.filter((b) => --b.life > 0);
     this.effects = this.effects.filter((e) => --e.life > 0);
   }
   arm(mine, owner) {
@@ -76,7 +78,7 @@ class Combat {
       return;
     }
     const attacker = players.find((q) => q.id === owner);
-    if (attacker?.mods[15] && attacker.hp > 0)
+    if (attacker?.mods[M.leech] && attacker.hp > 0)
       attacker.hp = Math.min(attacker.max, attacker.hp + 5);
     p.hp -= damage;
     p.flash = 5;
@@ -92,7 +94,7 @@ class Combat {
         m.slot === 1 ||
         (Number.isInteger(m.slot) &&
           m.slot >= 2 &&
-          m.slot <= 4 &&
+          m.slot <= 3 &&
           p.mods[slots[m.slot]])
       ) {
         p.slot = m.slot;
@@ -105,12 +107,12 @@ class Combat {
       return;
     }
     if (!Number.isFinite(m.a)) return;
-    if (m.type === "missile" && p.mods[10] && !p.missile) {
+    if (m.type === "missile" && p.mods[M.seeker] && !p.missile) {
       p.missile = seekerRecharge;
       this.launch(p, m.a, "seeker", shots);
     }
     if (m.type !== "click") return;
-    if (p.slot === 2 && p.mods[8] && !p.laser) {
+    if (p.slot === 2 && p.mods[M.laser] && !p.laser) {
       if (!p.aiming) {
         p.aiming = true;
         return;
@@ -139,24 +141,18 @@ class Combat {
         if (x * dx + y * dy >= 0 && Math.abs(x * dy - y * dx) <= 20)
           this.hit(q, p.id, 55, players, "laser");
       }
+      // The beam also burns through any enemy seeker on its line.
+      for (const s of shots) {
+        if (s.kind !== "seeker" || s.gone || s.id === p.id) continue;
+        const x = s.x - p.x,
+          y = s.y - p.y;
+        if (x * dx + y * dy >= 0 && Math.abs(x * dy - y * dx) <= 16)
+          this.down(s, p.id);
+      }
     }
-    if (p.slot === 3 && p.mods[9] && !p.blast) {
+    if (p.slot === 3 && p.mods[M.cannon] && !p.blast) {
       p.blast = 90;
       this.launch(p, m.a, "shell", shots);
-    }
-    if (p.slot === 4 && p.mods[11] && p.stock) {
-      const pos = placement(
-        m.x,
-        m.y,
-        maps[this.index].walls,
-        this.blocks,
-        players,
-        [...this.mines, ...this.loot],
-      );
-      if (pos) {
-        this.blocks.push({ ...pos, c: p.c, life: 600 });
-        if (!--p.stock) p.slot = 1;
-      }
     }
   }
   launch(p, a, kind, shots) {
@@ -180,12 +176,7 @@ class Combat {
       .filter((p) => p.id !== s.id && p.hp > 0)
       .sort((a, b) => distance(a) - distance(b))[0];
     if (!q) return;
-    if (
-      !this.nav ||
-      this.nav.blocks.length !== this.blocks.length ||
-      this.blocks.some((b, i) => b !== this.nav.blocks[i])
-    )
-      this.nav = new Navigation(maps[this.index].walls, this.blocks);
+    this.nav ??= new Navigation(maps[this.index].walls);
     this.nav.steer(s, q);
   }
   impact(s, players) {
@@ -211,16 +202,19 @@ class Combat {
     return false;
   }
   advance(s, players) {
+    if (s.gone) return false;
     if (--s.life <= 0) return this.impact(s, players);
     if (s.kind === "seeker") this.guide(s, players);
     if (this.solid(s.x + s.vx, s.kind === "seeker" ? s.y + s.vy : s.y, s.r)) {
       if (s.b-- <= 0) return this.impact(s, players);
       s.vx *= -1;
+      bounce(s);
     }
     s.x += s.vx;
     if (this.solid(s.x, s.y + s.vy, s.r)) {
       if (s.b-- <= 0) return this.impact(s, players);
       s.vy *= -1;
+      bounce(s);
     }
     s.y += s.vy;
     for (const mine of this.mines) {
@@ -242,5 +236,52 @@ class Combat {
     }
     return true;
   }
+  // Another pilot's bolt, shell or seeker shoots down a seeker on contact.
+  // Checks the whole step of relative motion so fast head-on shots can't
+  // pass through each other between ticks.
+  intercept(shots, players) {
+    for (const s of shots) {
+      if (s.kind !== "seeker" || s.gone) continue;
+      for (const b of shots) {
+        if (b === s || b.gone || b.id === s.id) continue;
+        if (!crossed(s, b, s.r + b.r + interceptMargin)) continue;
+        this.down(s, b.id);
+        if (b.kind === "shell") this.impact(b, players);
+        if (b.kind === "seeker") this.down(b, s.id);
+        // A bolt is spent on the seeker it destroys.
+        b.gone = true;
+        break;
+      }
+    }
+    return shots.filter((s) => !s.gone);
+  }
+  down(s, by) {
+    s.gone = true;
+    this.effects.push({ kind: "pop", x: s.x, y: s.y, c: s.c, life: 14 });
+    this.events.push({ kind: "downed", id: s.id, by, x: s.x, y: s.y });
+  }
 }
+function bounce(s) {
+  if (s.bounced) return;
+  s.bounced = true;
+  s.d = Math.round(s.d * bounceDamage);
+  s.life = Math.min(s.life, bounceLife);
+}
+
+// Did b come within reach of s at any point during the last step?
+function crossed(s, b, reach) {
+  const rx = b.x - s.x,
+    ry = b.y - s.y;
+  const dx = b.vx - s.vx,
+    dy = b.vy - s.vy;
+  const length = dx * dx + dy * dy;
+  // Relative position one step ago was (rx - dx, ry - dy).
+  const t = length
+    ? Math.max(0, Math.min(1, ((rx * dx + ry * dy) / length)))
+    : 0;
+  const cx = rx - dx * t,
+    cy = ry - dy * t;
+  return cx * cx + cy * cy <= reach * reach;
+}
+
 module.exports = Combat;

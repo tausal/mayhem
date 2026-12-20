@@ -78,6 +78,15 @@ const sfx = {
     [392, 311, 233].forEach((f, i) =>
       sweep("triangle", f, f * 0.95, 0.16, 0.1, i * 0.09),
     ),
+  shotDown: () => {
+    sweep("square", 1800, 600, 0.09, 0.05);
+    sweep("triangle", 900, 1350, 0.12, 0.07, 0.06);
+  },
+  seekerLost: () => sweep("sawtooth", 700, 120, 0.25, 0.05),
+  overheat: () => {
+    noise(0.35, 0.12, 4000);
+    sweep("square", 300, 120, 0.3, 0.04);
+  },
   pickup: () =>
     [660, 880, 1320].forEach((f, i) =>
       sweep("sine", f, f, 0.08, 0.08, i * 0.05),
@@ -129,6 +138,16 @@ function handleEvents(events, players) {
     if (e.kind === "block") {
       float(e.x, e.y, "Blocked", "#68f8ff", 16);
       if (e.id === id) sfx.block();
+    }
+    if (e.kind === "downed") {
+      const mine = e.by === id;
+      float(e.x, e.y, "Shot down!", mine ? "#ffdb46" : "#ffe888cc", mine ? 18 : 14);
+      if (mine) sfx.shotDown();
+      else if (e.id === id) sfx.seekerLost();
+    }
+    if (e.kind === "overheat" && e.id === id) {
+      float(e.x, e.y - 24, "Overheated", "#ff8a3d", 16);
+      sfx.overheat();
     }
     if (e.kind === "boom") {
       const near = Math.max(

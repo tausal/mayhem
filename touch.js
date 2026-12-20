@@ -52,7 +52,6 @@ function updateTouch(playing) {
         ? "Tap again to fire"
         : "Tap to aim, tap again to fire",
     "Release to fire",
-    "Tap beside a wall",
   ][me.slot];
   const hull =
     me.hp > 0 ? "Hull " + Math.ceil(me.hp) + " / " + me.max : "Spectating";
@@ -62,21 +61,19 @@ function updateTouch(playing) {
   const delay = (t) => (t ? " " + Math.ceil(t / 6) / 10 + "s" : "");
   const labels = [
     "",
-    "Blaster",
-    me.mods[8] ? "Laser" + delay(me.laser) : "",
-    me.mods[9] ? "Cannon" + delay(me.blast) : "",
-    me.mods[11] ? "Blocks " + me.stock : "",
+    me.overheated ? "Blaster (hot)" : "Blaster",
+    me.mods[M.laser] ? "Laser" + delay(me.laser) : "",
+    me.mods[M.cannon] ? "Cannon" + delay(me.blast) : "",
   ];
   for (const b of document.querySelectorAll("[data-slot]")) {
     const slot = Number(b.dataset.slot);
     b.hidden = !labels[slot];
-    b.disabled = slot === 4 && !me.stock;
     b.setAttribute("aria-pressed", slot === me.slot);
     if (b.textContent !== labels[slot]) b.textContent = labels[slot];
   }
   for (const [key, label, owned, cd] of [
-    ["dashTap", "Dash", me.mods[7], me.dash],
-    ["seekTap", "Seeker", me.mods[10], me.missile],
+    ["dashTap", "Dash", me.mods[M.dash], me.dash],
+    ["seekTap", "Seeker", me.mods[M.seeker], me.missile],
   ]) {
     const b = $(key);
     b.hidden = !owned;
@@ -89,7 +86,6 @@ function updateTouch(playing) {
     "Aim & fire",
     me.aiming ? "Fire laser" : "Aim laser",
     "Cannon",
-    "Tap wall",
   ][me.slot];
   if (aimLabel.textContent !== label) aimLabel.textContent = label;
 }
@@ -134,7 +130,6 @@ function updateStick(pad, e) {
 for (const pad of pads) {
   pad.onpointerdown = (e) => {
     if (!me || state.phase !== "fight" || activePads.has(pad)) return;
-    if (pad === pads[1] && me.slot === 4) return;
     e.preventDefault();
     pad.setPointerCapture(e.pointerId);
     activePads.set(pad, { id: e.pointerId, slot: me.slot, armed: me.aiming });
