@@ -14,7 +14,7 @@ let dashUntil = 0,
   sparks = [];
 let socket,
   id,
-  walls,
+  maps,
   state,
   me,
   color = 0,
@@ -80,7 +80,8 @@ function connect() {
     const s = JSON.parse(e.data);
     if (s.id) {
       id = s.id;
-      walls = s.walls;
+      maps = s.maps;
+      buildMaps();
       $("status").className = "on";
       $("status").textContent = "Connected";
       return;
@@ -147,13 +148,59 @@ function swatches() {
     }),
   );
 }
+function buildMaps() {
+  $("maps").replaceChildren(
+    ...maps.map((map, index) => {
+      const button = document.createElement("button");
+      const canvas = document.createElement("canvas");
+      canvas.width = 500;
+      canvas.height = 300;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(0.5, 0.5);
+      ctx.fillStyle = map.colors[0];
+      ctx.fillRect(0, 0, 1000, 600);
+      ctx.fillStyle = map.colors[1];
+      for (let i = 0; i < 1000; i += 80) {
+        ctx.fillRect(i, 0, 5, 600);
+        ctx.fillRect(0, i, 1000, 5);
+      }
+      ctx.fillStyle = map.colors[4];
+      for (const wall of map.walls) ctx.fillRect(...wall);
+      button.append(canvas, map.name);
+      button.onclick = () => send("map", { index });
+      return button;
+    }),
+  );
+}
+$("rotate").onchange = (e) => send("rotate", { enabled: e.target.checked });
 function lobby() {
   const { players, phase, host } = state;
-  const signature = JSON.stringify([players.map((p) => p.id), phase, id]);
+  const signature = JSON.stringify([
+    players.map((p) => p.id),
+    phase,
+    id,
+    state.selected,
+    state.rotate,
+  ]);
   if (signature === lastRoom) return;
   lastRoom = signature;
   lastOverlay = "";
   $("room").hidden = !me;
+  $("mapPanel").hidden = !me;
+  $("guide").hidden = !!me;
+  $("mapRole").textContent =
+    host === id
+      ? state.rotate
+        ? "Pick first map"
+        : "Pick a map"
+      : "Host selects";
+  Array.from($("maps").children).forEach((button, i) => {
+    button.disabled = host !== id;
+    button.setAttribute("aria-pressed", i === state.selected);
+  });
+  $("rotate").disabled = host !== id;
+  $("rotate").checked = state.rotate;
+  $("tip").textContent = maps[state.selected].tip;
   $("setup").hidden = !!me;
   $("heading").textContent = me ? "Match lobby" : "Player setup";
   $("count").textContent = players.length
@@ -247,9 +294,12 @@ function box(x, y, w, h, c) {
 }
 function draw() {
   const { players, round, ticks, phase, shots, ring, winner, host } = state;
+  const { name, walls, colors } = maps[state.arenaIndex];
+  const [floor, grid, edge, fill, accent] = colors;
+  arena.style.borderColor = edge;
   const seconds = Math.ceil(ticks / 60);
   $("hud").replaceChildren(
-    "Round " + round,
+    name + " · Round " + round,
     ...players.map((p) => {
       const t = document.createElement("span");
       t.style.color = palette[p.c];
@@ -274,10 +324,10 @@ function draw() {
       return el;
     }),
   );
-  box(0, 0, 1000, 600, "#100f26");
+  box(0, 0, 1000, 600, floor);
   for (let i = 0; i < 1000; i += 40) {
-    box(i, 0, 1, 600, "#231e40");
-    box(0, i, 1000, 1, "#231e40");
+    box(i, 0, 1, 600, grid);
+    box(0, i, 1000, 1, grid);
   }
   if (ring) {
     g.fillStyle = "#ff235344";
@@ -288,9 +338,9 @@ function draw() {
   }
   for (const [x, y, w, h] of walls) {
     box(x, y + 6, w, h, "#070719");
-    box(x, y, w, h, "#6352ac");
-    box(x + 2, y + 3, w - 4, h - 6, "#312958");
-    box(x, y, w, 3, "#a28cea");
+    box(x, y, w, h, edge);
+    box(x + 2, y + 3, w - 4, h - 6, fill);
+    box(x, y, w, 3, accent);
   }
   for (const p of sparks) {
     p.x += p.vx;
@@ -350,7 +400,7 @@ function draw() {
   const h = document.createElement("h3");
   h.textContent =
     phase === "ready"
-      ? "Round " + round + " · " + seconds
+      ? name + " · " + seconds
       : phase === "pick"
         ? (me.options ? "Pick an upgrade" : "Waiting for players") +
           " · " +

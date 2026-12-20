@@ -53,7 +53,21 @@
             <p id="wait"></p>
           </div>
         </section>
-        <section class="panel guide">
+        <section class="panel" id="mapPanel" hidden>
+          <h2>
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3z M9 2v17 M15 5v17"
+              /></svg
+            >Arena <small id="mapRole"></small>
+          </h2>
+          <div id="maps"></div>
+          <p id="tip"></p>
+          <label id="rotation"
+            ><input type="checkbox" id="rotate" /> Rotate maps each round</label
+          >
+        </section>
+        <section class="panel guide" id="guide">
           <h2>
             <svg viewBox="0 0 24 24">
               <path

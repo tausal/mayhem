@@ -21,3 +21,14 @@ All players pick one of three upgrades between rounds. The first option is chose
 ## Source
 
 The server runs physics and scoring. The browser renders the game and sends inputs over WebSockets. If running from source without node_modules, run `npm ci` once with internet access. The included ws and Fontsource packages carry their respective licenses.
+
+## Arenas
+
+Join the lobby to see the map previews. The host picks the starting arena. Keep **Rotate maps each round** off for a fixed map, or turn it on to cycle through the following order after each round, including draws. Scores and upgrades carry over.
+
+- **Overdrive** is the original arena with a clear central firing line.
+- **Slipstream** has three lanes. Use the gaps to dodge incoming shots.
+- **Pinball** has scattered pillars for banking shots with Ricochet.
+- **Citadel** has a central courtyard and protected flanking routes.
+
+Run `npm test` to check map rotation, wall collisions and ship access to the final safe zone.

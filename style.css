@@ -345,3 +345,53 @@ small,
     font-size: 14px;
   }
 }
+#maps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+#maps button {
+  position: relative;
+  padding: 6px;
+  font-size: 14px;
+  opacity: 1;
+}
+#maps button[aria-pressed="true"] {
+  color: #ffdb46;
+  border-color: #ffdb46;
+  background: #302937;
+}
+#maps button[aria-pressed="true"]::after {
+  content: "✓";
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  background: #ffdb46;
+  border-radius: 5px;
+  width: 20px;
+  color: #17142a;
+}
+#maps canvas {
+  width: 100%;
+  height: 72px;
+  object-fit: contain;
+  display: block;
+  margin-bottom: 4px;
+}
+#tip {
+  font-size: 14px;
+  margin: 12px 0;
+}
+#rotation {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+}
+#rotate {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: #ffdb46;
+}
