@@ -212,6 +212,48 @@ const maps = [
       [1120, 600, 60, 40],
     ],
   },
+  {
+    name: "Void",
+    tip: "No walls at all. Pure aim and movement; mines are the only cover.",
+    best: "2–8",
+    colors: ["#0a0a14", "#181830", "#6f7bf7", "#262a55", "#c3c8ff"],
+    walls: [],
+  },
+  {
+    name: "Labyrinth",
+    tip: "A braided maze with loops everywhere. Ambush around corners.",
+    best: "2–4",
+    size: [1300, 780],
+    colors: ["#14101c", "#251d33", "#b06cf0", "#3e2760", "#e2c4ff"],
+    // Generated on a 10 by 6 grid of 130-unit cells: a random maze on the
+    // left half with most dead ends opened, mirrored to the right half.
+    // Corridors are 110 units wide.
+    walls: [
+      [120, 0, 20, 140],
+      [120, 250, 20, 280],
+      [250, 120, 20, 280],
+      [380, 250, 20, 150],
+      [510, 380, 20, 280],
+      [640, 120, 20, 150],
+      [640, 510, 20, 150],
+      [770, 380, 20, 280],
+      [900, 250, 20, 150],
+      [1030, 120, 20, 280],
+      [1160, 0, 20, 140],
+      [1160, 250, 20, 280],
+      [120, 120, 150, 20],
+      [380, 120, 540, 20],
+      [1030, 120, 150, 20],
+      [0, 250, 140, 20],
+      [380, 250, 150, 20],
+      [770, 250, 150, 20],
+      [1160, 250, 140, 20],
+      [120, 510, 280, 20],
+      [900, 510, 280, 20],
+      [120, 640, 410, 20],
+      [770, 640, 410, 20],
+    ],
+  },
 ];
 
 const size = (index) => maps[index].size ?? standard;

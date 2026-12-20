@@ -110,6 +110,8 @@ Join or create a lobby to see the map previews. Each lobby's host picks the star
 - **Bastion** gives each start a bunker of cover around an open hub with three posts. Best for 3–4 players.
 - **Trident** splits the arena into three walled lanes that meet in a central hub. Best for 3 players.
 - **Badlands** is wide open ground with scattered rocks, for long-range fights. Best for 3–5 players.
+- **Labyrinth** (large) is a mirrored maze with 110-unit corridors. Most dead ends are opened into loops, so it's built for ambushes around corners rather than getting lost. Best for 2–4 players.
+- **Void** (standard size) has no walls at all. It's pure aim and dodging, and mines are the only cover. Best for 2–8 players.
 
 Each preview shows the player count the arena suits best. Starting positions depend on how many ships are playing, so they always start as far apart as possible. Two ships face each other from the left and right, three start in a wide triangle, and four start in the corners. Everyone moves to a different starting position each round, so nobody keeps the most exposed spot.
 
